@@ -4807,3 +4807,35 @@ rewards blur; MS-SSIM re-steepens the gradient where the arena was stuck.
 - gen 20 shard 8 (fit 3.226): deblock +0.081
 - gen 0 shard 9 (fit 3.554): keyint -0.231, deadzone +0.205, deblock +0.205, dz_dc -0.203, entropy +0.196
 - gen 3 shard 9 (fit 2.126): q_low +0.092
+
+## Merge run 65
+
+- gen 0 shard 3 (fit 4.526): deblock +0.258, intra_pred -0.238, deadzone +0.225, entropy +0.212, dz_dc -0.203
+- gen 0 shard 4 (fit 3.204): deadzone +0.249, dz_dc -0.21, keyint -0.197, baseq +0.187, intra_pred -0.187
+- gen 7 shard 4 (fit 3.006): skip +0.087
+- gen 8 shard 4 (fit 3.392): skip +0.177
+- gen 9 shard 4 (fit 2.341): skip -0.116
+- gen 13 shard 4 (fit 2.272): p_qmul +0.089
+- gen 0 shard 5 (fit 3.724): intra_pred -0.211, deblock +0.209, deadzone +0.198, dz_dc -0.192, entropy +0.168
+- gen 5 shard 5 (fit 4.014): qpel +0.084
+- gen 6 shard 5 (fit 5.063): skip -0.089
+- gen 7 shard 5 (fit 2.694): skip +0.106
+- gen 8 shard 5 (fit 2.943): skip -0.103
+- gen 19 shard 5 (fit 4.981): qpel +0.089
+- gen 0 shard 6 (fit 5.061): deblock +0.371, dz_dc -0.334, deadzone +0.328, intra_pred -0.324, entropy +0.304
+- gen 0 shard 7 (fit 3.064): baseq +0.21, entropy +0.196, deblock +0.193, intra_pred -0.183, dz_dc -0.181
+- gen 26 shard 7 (fit 3.465): deblock -0.087
+- gen 27 shard 7 (fit 4.745): deblock -0.12
+- gen 0 shard 8 (fit 3.315): deblock +0.204, deadzone +0.201, keyint -0.2, dz_dc -0.188, entropy +0.172
+- gen 8 shard 8 (fit 4.673): deblock -0.09
+- gen 11 shard 8 (fit 4.184): deblock +0.085
+- gen 17 shard 8 (fit 2.602): deblock -0.101
+- gen 20 shard 8 (fit 2.347): deblock +0.086
+- gen 21 shard 8 (fit 3.292): deblock +0.165
+- gen 25 shard 8 (fit 4.747): deblock -0.122
+- gen 26 shard 8 (fit 3.379): deblock +0.096
+- gen 0 shard 9 (fit 4.063): deblock +0.304, dz_dc -0.303, baseq +0.286, keyint -0.285, refresh +0.284
+- gen 3 shard 9 (fit 3.911): skip +0.084, p_qmul +0.082
+- gen 4 shard 9 (fit 4.594): skip -0.084
+- gen 9 shard 9 (fit 3.665): p_qmul +0.125
+- gen 21 shard 9 (fit 3.618): search -0.088
