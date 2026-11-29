@@ -4839,3 +4839,37 @@ rewards blur; MS-SSIM re-steepens the gradient where the arena was stuck.
 - gen 4 shard 9 (fit 4.594): skip -0.084
 - gen 9 shard 9 (fit 3.665): p_qmul +0.125
 - gen 21 shard 9 (fit 3.618): search -0.088
+
+## Merge run 66
+
+- gen 24 shard 2 (fit 5.089): qpel +0.083
+- gen 0 shard 3 (fit 4.05): deblock +0.283, intra_pred -0.277, dz_dc -0.274, deadzone +0.252, refresh +0.222
+- gen 1 shard 3 (fit 4.656): deblock +0.089
+- gen 4 shard 3 (fit 4.113): p_qmul +0.11
+- gen 5 shard 3 (fit 3.282): skip +0.099, p_qmul +0.089
+- gen 0 shard 4 (fit 4.007): intra_pred -0.285, deblock +0.28, entropy +0.275, deadzone +0.25, dz_dc -0.239
+- gen 5 shard 4 (fit 3.636): skip +0.239
+- gen 6 shard 4 (fit 1.875): skip +0.307
+- gen 8 shard 4 (fit 3.011): skip -0.271
+- gen 9 shard 4 (fit 4.986): skip -0.26
+- gen 10 shard 4 (fit 4.514): skip -0.123
+- gen 11 shard 4 (fit 4.02): skip +0.119
+- gen 12 shard 4 (fit 3.563): skip +0.184
+- gen 13 shard 4 (fit 4.099): skip +0.087
+- gen 14 shard 4 (fit 3.859): skip -0.085
+- gen 15 shard 4 (fit 2.798): skip -0.169
+- gen 16 shard 4 (fit 4.952): skip -0.161
+- gen 17 shard 4 (fit 4.586): skip -0.13
+- gen 18 shard 4 (fit 1.433): skip +0.202
+- gen 19 shard 4 (fit 4.38): skip -0.121
+- gen 20 shard 4 (fit 3.459): skip +0.193
+- gen 21 shard 4 (fit 3.68): skip +0.112
+- gen 25 shard 4 (fit 4.989): skip -0.209, p_qmul -0.1
+- gen 26 shard 4 (fit 2.33): skip -0.13
+- gen 0 shard 5 (fit 3.193): intra_pred -0.301, deblock +0.281, deadzone +0.274, entropy +0.253, dz_dc -0.252
+- gen 0 shard 6 (fit 2.682): deblock +0.238, deadzone +0.214, intra_pred -0.208, dz_dc -0.205, keyint -0.197
+- gen 16 shard 6 (fit 3.118): qpel -0.084
+- gen 0 shard 7 (fit 2.004): deadzone +0.234, deblock +0.207, keyint -0.206, baseq +0.206, intra_pred -0.203
+- gen 0 shard 8 (fit 3.157): deadzone +0.241, dz_dc -0.236, entropy +0.216, deblock +0.214, refresh +0.213
+- gen 11 shard 8 (fit 5.108): deblock -0.082, search -0.081
+- gen 0 shard 9 (fit 2.876): deblock +0.33, deadzone +0.285, intra_pred -0.278, dz_dc -0.258, entropy +0.254
