@@ -4873,3 +4873,19 @@ rewards blur; MS-SSIM re-steepens the gradient where the arena was stuck.
 - gen 0 shard 8 (fit 3.157): deadzone +0.241, dz_dc -0.236, entropy +0.216, deblock +0.214, refresh +0.213
 - gen 11 shard 8 (fit 5.108): deblock -0.082, search -0.081
 - gen 0 shard 9 (fit 2.876): deblock +0.33, deadzone +0.285, intra_pred -0.278, dz_dc -0.258, entropy +0.254
+
+## Merge run 67
+
+- gen 0 shard 3 (fit 3.977): deblock +0.23, deadzone +0.2, dz_dc -0.183, refresh +0.171, intra_pred -0.17
+- gen 16 shard 3 (fit 3.329): p_qmul +0.086
+- gen 0 shard 4 (fit 2.646): deadzone +0.272, deblock +0.266, entropy +0.227, intra_pred -0.221, baseq +0.201
+- gen 0 shard 5 (fit 5.293): deadzone +0.197, dz_dc -0.187, deblock +0.181, baseq +0.179, entropy +0.174
+- gen 7 shard 5 (fit 2.256): p_qmul +0.122
+- gen 10 shard 5 (fit 2.663): q_low +0.103
+- gen 0 shard 6 (fit 3.514): intra_pred -0.198, deblock +0.194, keyint -0.178, dz_dc -0.173, deadzone +0.169
+- gen 0 shard 7 (fit 4.381): deblock +0.289, intra_pred -0.28, dz_dc -0.246, deadzone +0.243, entropy +0.231
+- gen 3 shard 7 (fit 1.637): cfl +0.088
+- gen 10 shard 7 (fit 3.807): search -0.082
+- gen 0 shard 8 (fit 2.888): deblock +0.37, dz_dc -0.335, entropy +0.333, intra_pred -0.315, deadzone +0.307
+- gen 20 shard 8 (fit 3.234): adaptq -0.081
+- gen 0 shard 9 (fit 1.635): deadzone +0.301, dz_dc -0.269, keyint -0.267, entropy +0.254, deblock +0.23
