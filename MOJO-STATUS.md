@@ -1,1 +1,1 @@
-mojo brain: build/run failed Mon Nov 23 02:30:06 UTC 2026 — python brain remains canonical
+mojo brain: build/run failed Mon Nov 30 03:20:35 UTC 2026 — python brain remains canonical
