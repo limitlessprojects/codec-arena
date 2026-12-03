@@ -39,6 +39,7 @@ jobs:
       gens: ${{ steps.calc.outputs.gens }}
       pop: ${{ steps.calc.outputs.pop }}
       screens: ${{ steps.calc.outputs.screens }}
+      controls: ${{ steps.calc.outputs.controls }}
     steps:
       - id: calc
         run: |
@@ -51,6 +52,10 @@ jobs:
           echo "gens=$G"     >> "$GITHUB_OUTPUT"
           echo "pop=$P"      >> "$GITHUB_OUTPUT"
           echo "screens=$S"  >> "$GITHUB_OUTPUT"
+          # v0.9 surrogate ablation: the last 2 shards run with screens=0
+          # (same oracle budget) as controls; merge reports screened vs control.
+          C=2; if [ "$N" -lt 6 ]; then C=0; fi
+          echo "controls=$C" >> "$GITHUB_OUTPUT"
 
   evolve:
     needs: plan
@@ -71,6 +76,13 @@ jobs:
         run: zig build test -Dcpu=x86_64_v3
       - name: Generate deterministic corpus
         run: python3 tools/gen_corpus.py --out corpus/raw
+      - name: Cache real-video heads (Xiph derf)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/derf
+          key: derf-v1
+      - name: Real-video report corpus (report-only; failure never blocks the run)
+        run: python3 tools/fetch_real_corpus.py --out corpus/real --cache ~/.cache/derf || rm -rf corpus/real
       - name: numpy guard (surrogate refits; optional but preferred)
         run: python3 -c "import numpy" 2>/dev/null || pip install -q numpy
       - name: Seed anchor target if absent
@@ -82,12 +94,18 @@ jobs:
       - name: Evolve shard ${{ matrix.shard }}
         run: |
           mkdir -p out
+          S=${{ needs.plan.outputs.screens }}
+          N=${{ strategy.job-total }}
+          C=${{ needs.plan.outputs.controls }}
+          if [ "${{ matrix.shard }}" -ge $((N - C)) ]; then
+            echo "control shard (surrogate ablation): screens=0"; S=0
+          fi
           python3 brain/evolve.py \
             --shard ${{ matrix.shard }} \
             --gens ${{ needs.plan.outputs.gens }} \
             --pop ${{ needs.plan.outputs.pop }} \
             --elite 8 --seed ${{ github.run_id }} \
-            --screens ${{ needs.plan.outputs.screens }} \
+            --screens $S \
             --threads 4 \
             --zig zig-out/bin/arena --corpus corpus/raw \
             --out-dir out/shard-${{ matrix.shard }}
@@ -114,10 +132,20 @@ jobs:
           ffmpeg -version | head -1
       - name: Benchmark real codecs (x264/x265/SVT-AV1/libaom)
         run: python3 tools/anchor.py --out out_baseline.json
+      - name: Cache real-video heads (Xiph derf)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/derf
+          key: derf-v1
+      - name: Benchmark real codecs on real video (report-only)
+        run: |
+          if python3 tools/fetch_real_corpus.py --out corpus/real --cache ~/.cache/derf; then
+            python3 tools/anchor.py --corpus corpus/real --out out_baseline_real.json
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: baseline
-          path: out_baseline.json
+          path: out_baseline*.json
 
   merge:
     needs: [evolve, anchor]
@@ -138,7 +166,10 @@ jobs:
             cp "$d"/* "stage/shard-$s/" 2>/dev/null || true
           done
           cp artifacts/baseline/out_baseline.json stage/baseline.json 2>/dev/null || true
+          cp artifacts/baseline/out_baseline_real.json stage/baseline_real.json 2>/dev/null || true
           ls stage | head
+      - name: numpy for the merge-side surrogate refit
+        run: python3 -c "import numpy" 2>/dev/null || pip install -q numpy
       - name: Merge + report
         id: merge
         run: |
@@ -164,6 +195,9 @@ jobs:
             git fetch origin main
             git reset --hard origin/main
             python3 tools/merge_results.py --in-dir stage
+            # v0.9: refit the global surrogate on this run's oracle rows
+            # (current fitness metric), accepted only if holdout rank improves
+            python3 tools/refit_surrogate.py --in-dir stage || echo "surrogate refit skipped"
             EV=$(python3 -c "import json;print(json.load(open('state/lifetime_evals.json'))['lifetime_evals'])")
             SE=$(python3 -c "import json;print(json.load(open('state/lifetime_evals.json'))['search_evals'])")
             git add LEADERBOARD.md LESSONS.md state/ halloffame/ benchmarks/ pop/ 2>/dev/null || true

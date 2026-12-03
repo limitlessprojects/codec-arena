@@ -354,8 +354,9 @@ test "model compact->flat layout (v1, v2, v3)" {
     try std.testing.expectEqual(@as(f32, 17), m1.w_quad[0]);
     // feature idx 17+T(1)+0 = 18 -> pair (1,0) -> quad[16]
     try std.testing.expectEqual(@as(f32, 18), m1.w_quad[16]);
-    // feature idx 17+T(2)+1 = 20 -> pair (2,1) -> quad[2*16+1]
-    try std.testing.expectEqual(@as(f32, 20), m1.w_quad[33]);
+    // feature idx 17+T(2)+1 = 17+3+1 = 21 -> pair (2,1) -> quad[2*16+1]
+    // (v0.9: the old expectation said 20 — T(2)=3, the test never ran)
+    try std.testing.expectEqual(@as(f32, 21), m1.w_quad[33]);
     // strict upper triangle stays zero
     try std.testing.expectEqual(@as(f32, 0), m1.w_quad[1]);
     // v2: 22 linear terms, quad starts at idx 23
@@ -371,8 +372,11 @@ test "model compact->flat layout (v1, v2, v3)" {
     const m3 = try Model.fromCompact(&w3);
     try std.testing.expectEqual(@as(f32, 17), m3.w_lin[16]);
     try std.testing.expectEqual(@as(f32, 18), m3.w_lin[17]);
-    try std.testing.expectEqual(@as(f32, 19), m3.w_lin[18]);
-    try std.testing.expectEqual(@as(f32, 24), m3.w_lin[23]);
+    // v0.9: regulators live at w_lin[NG..] (NG grew 18 -> 23 since this test
+    // was written); the v0.5+ effector slots stay neutral-zero under v3
+    try std.testing.expectEqual(@as(f32, 0), m3.w_lin[18]);
+    try std.testing.expectEqual(@as(f32, 19), m3.w_lin[gen.NG]);
+    try std.testing.expectEqual(@as(f32, 24), m3.w_lin[gen.NG + 5]);
     try std.testing.expectEqual(@as(f32, 25), m3.w_quad[0]);
 }
 
@@ -380,7 +384,7 @@ test "screen deterministic top-k" {
     var w: [153]f32 = @splat(0);
     w[0] = 1.0; // intercept
     w[1 + 3] = 10.0; // baseq dominates
-    const m = Model.fromCompact(&w);
+    const m = try Model.fromCompact(&w);
     const g_a: [gen.NTOT]f32 = @splat(0.5);
     var g_b: [gen.NTOT]f32 = @splat(0.5);
     g_b[3] = 0.9;

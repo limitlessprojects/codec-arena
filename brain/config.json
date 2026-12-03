@@ -7,6 +7,7 @@
  "dec_free": 8.0,
  "enc_free_s": 1.0,
  "corpus_tag": "v07",
+ "protocol": "v0.9",
  "eval_subset": { "k": 6 },
  "holdout": ["haze", "pulse"],
  "sigma0": 0.22,
@@ -17,6 +18,7 @@
   "q_metric": "v0.6a: fitness quality term = mean per-clip MS-SSIM dB (Zig oracle); lambda=msssim_lambda when perceptual, lambda when falling back to PSNR rows.",
   "msssim_lambda": "Measured break-even vs the champion frontier (tools/calibrate_lambda.py).",
   "corpus_tag": "v0.7 protocol identity stamped into champion.json.",
+  "protocol": "v0.9 oracle identity. Bump when the SAME genome would measure differently (v0.9 fixed the v6 pop-line parser that forced 6 structural genes to 0, and the sb16 / 16x16-AC desyncs). A champion stamped with another protocol is archived and re-baselined, never compared.",
   "eval_subset": "v0.7 rotation: each search generation evaluates k of the POOL clips (deterministic pick_subset per shard+gen).",
   "holdout": "v0.7: NEVER evaluated during search; measured only by the end-of-run crowning eval (final pop, probe, RD sweep) on the full corpus."
  }

@@ -77,15 +77,34 @@ def _integrate(xs, ys, lo, hi):
     return total
 
 
-def bd_rate(ref, test):
-    """BD-rate in %: negative = test needs fewer bits than ref at equal PSNR.
-    ref/test: lists of {"psnr": float, "bpp": float}, >= 4 points recommended,
-    >= 2 required. PSNR axis is the integration variable (quality range must
-    overlap; clipped to the common range)."""
+def _clean(curve, key):
+    """(quality, log bpp) pairs, sorted, deduplicated on quality, made
+    monotone (an RD curve where more bits buy less quality is a sweep
+    artifact; keep the cheapest point per quality level)."""
+    pts = sorted((p[key], math.log(p["bpp"])) for p in curve
+                 if p.get(key) is not None and p.get("bpp", 0) > 0)
+    out = []
+    for q, lb in pts:
+        if out and q <= out[-1][0]:
+            continue
+        if out and lb <= out[-1][1]:
+            # higher quality for fewer bits: earlier point is dominated
+            out.pop()
+        out.append((q, lb))
+    return out
+
+
+def bd_rate(ref, test, key="psnr"):
+    """BD-rate in %: negative = test needs fewer bits than ref at equal quality.
+    ref/test: lists of {key: float, "bpp": float}, >= 4 points recommended,
+    >= 2 required. The quality axis (key: "psnr" or "msssim_db") is the
+    integration variable (ranges must overlap; clipped to the common range)."""
     if len(ref) < 2 or len(test) < 2:
         return None
-    r = sorted([(p["psnr"], math.log(p["bpp"])) for p in ref])
-    t = sorted([(p["psnr"], math.log(p["bpp"])) for p in test])
+    r = _clean(ref, key)
+    t = _clean(test, key)
+    if len(r) < 2 or len(t) < 2:
+        return None
     lo = max(r[0][0], t[0][0])
     hi = min(r[-1][0], t[-1][0])
     if hi <= lo:
@@ -103,21 +122,58 @@ def bd_rate(ref, test):
     return (math.exp(avg_t - avg_r) - 1.0) * 100.0
 
 
-def champion_vs_anchors(rd, baseline):
-    """Join a shard champion's rd.json with the anchor baseline.json.
-    Returns [(codec, bd_rate_pct), ...] sorted best-first."""
-    curve = [{"psnr": p["psnr"], "bpp": p["bpp"]} for p in rd.get("curve", [])]
+def bits_at_quality(curve, q, key="psnr"):
+    """bpp a codec needs to reach quality q, by PCHIP interpolation of log-bpp
+    over quality. None if q is outside the curve's measured range (no
+    extrapolation: an honest gap or no number at all)."""
+    c = _clean(curve, key)
+    if len(c) < 2 or not (c[0][0] <= q <= c[-1][0]):
+        return None
+    xs = [a for a, _ in c]
+    ys = [b for _, b in c]
+    return math.exp(_pchip_eval(xs, ys, q))
+
+
+def champion_vs_anchors(rd, baseline, key="psnr"):
+    """Join a shard champion's rd.json with the anchor baseline.json on the
+    quality axis `key`. Returns [(codec, bd_rate_pct), ...] sorted best-first."""
+    curve = [p for p in rd.get("curve", []) if p.get(key) is not None]
     if len(curve) < 2:
         return []
     out = []
     for codec, pts in (baseline.get("codecs") or {}).items():
         if not isinstance(pts, list) or len(pts) < 2:
             continue
-        ap = [{"psnr": q["psnr"], "bpp": q["bpp"]} for q in pts]
-        bd = bd_rate(ap, curve)  # positive => champion needs MORE bits (worse)
+        bd = bd_rate(pts, curve, key)  # positive => champion needs MORE bits (worse)
         if bd is not None:
             out.append((codec, round(bd, 2)))
     return sorted(out, key=lambda kv: kv[1])
+
+
+def point_gaps(point, baseline, key="psnr"):
+    """Single-point honesty check: for the champion's operating point, the
+    bpp each anchor codec needs for the SAME quality on the SAME metric.
+    Returns [(codec, anchor_bpp, extra_bits_pct)], extra > 0 = champion
+    spends more bits."""
+    out = []
+    q = point.get(key)
+    if q is None or not point.get("bpp"):
+        return out
+    for codec, pts in (baseline.get("codecs") or {}).items():
+        if not isinstance(pts, list):
+            continue
+        b = bits_at_quality(pts, q, key)
+        if b:
+            out.append((codec, round(b, 4), round((point["bpp"] / b - 1.0) * 100.0, 1)))
+            continue
+        # Below the codec's lowest-quality point: no interpolation, but if
+        # that point is BETTER and CHEAPER than the champion, the champion is
+        # dominated by at least that margin — report it as a lower bound.
+        c = _clean(pts, key)
+        if c and q < c[0][0] and point["bpp"] > math.exp(c[0][1]):
+            lo = math.exp(c[0][1])
+            out.append((codec, round(lo, 4), ">=" + str(round((point["bpp"] / lo - 1.0) * 100.0, 1))))
+    return sorted(out, key=lambda t: float(str(t[2]).lstrip(">=")))
 
 
 if __name__ == "__main__":
@@ -125,11 +181,12 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--rd", required=True)
     ap.add_argument("--baseline", required=True)
+    ap.add_argument("--metric", default="psnr", choices=["psnr", "msssim_db"])
     args = ap.parse_args()
     with open(args.rd) as f:
         rd = json.load(f)
     with open(args.baseline) as f:
         base = json.load(f)
     print(f"champion shard {rd.get('shard')} vs anchors (BD-rate %, negative = fewer bits needed):")
-    for codec, bd in champion_vs_anchors(rd, base):
+    for codec, bd in champion_vs_anchors(rd, base, args.metric):
         print(f"  {codec:10s} {bd:+8.2f}%")

@@ -34,6 +34,7 @@ pub const ClipStats = struct {
     msssim_y: f32,
     enc_ms: f32,
     enc_mops: f32, // (dct+idct calls)*64 / 1e6
+    enc_work_mops: f32, // v0.9 deterministic encoder work (Mpx-ops), see enc_work_px
     dec_mops: f32, // idct calls*64 / 1e6
 };
 
@@ -242,7 +243,7 @@ const PROB_INIT: u16 = PROB_ONE / 2;
 const RC_TOP: u32 = 1 << 24;
 
 /// Adaptive probability states, reset per plane on both sides.
-const Probs = [64]u16;
+const Probs = [80]u16; // v0.9: 64..79 = big-TX count/run fields (legacy contexts untouched)
 
 inline fn pUpdate(p: *u16, bit: u1) void {
     // LZMA rule, truncated: p moves 1/32 of the way toward the target bit.
@@ -275,6 +276,12 @@ const CX_LV_ESC: usize = 33; // level big-escape flag
 const CX_LV_B0: usize = 34; // level raw bits (12, +16 on escape)
 const CX_LV_SIGN: usize = 46;
 const CX_MARK_C: usize = 62; // v0.8 sb16 wide-marker third bit (gene-gated)
+// v0.9: 16x16 TX payloads need 8-bit escape fields. The v0.8 big-TX path
+// reused the 6-bit 8x8 fields (max 67 pairs / run 67) — any 16x16 block with
+// >67 nonzero levels or a zero-run >67 was silently truncated by encUBits and
+// desynced the AC stream. Own contexts, so the 8x8 tree stays bit-exact.
+const CX_NP16_B0: usize = 64; // npairs-4, 8 bits
+const CX_RN16_B0: usize = 72; // run-4, 8 bits
 
 const ACEnc = struct {
     buf: []u8,
@@ -503,16 +510,37 @@ fn acDecLevels(ac: *ACDec, ps: *Probs, g: *const gen.Genome, qp: f32, scale: f32
     }
 }
 
+/// v0.9: big-TX (256-coef) encoder twin with 8-bit count/run escapes.
+fn acEncLevels16(ac: *ACEnc, ps: *Probs, lv: []const i32, last: usize) void {
+    var npairs: u32 = 0;
+    for (lv[0 .. last + 1]) |l| {
+        if (l != 0) npairs += 1;
+    }
+    encUnary(ac, ps, CX_NP_U0, npairs, 4);
+    if (npairs > 3) encUBits(ac, ps, CX_NP16_B0, 8, npairs - 4);
+    var run: u32 = 0;
+    for (0..last + 1) |k| {
+        if (lv[k] == 0) {
+            run += 1;
+        } else {
+            encUnary(ac, ps, CX_RN_U0, run, 4);
+            if (run > 3) encUBits(ac, ps, CX_RN16_B0, 8, run - 4);
+            acEncLevel(ac, ps, lv[k]);
+            run = 0;
+        }
+    }
+}
+
 /// v0.8: big-TX twin of acDecLevels (256 coefs, ZZ16 scan, levelQ16 dequant).
 fn acDecLevels16(ac: *ACDec, ps: *Probs, g: *const gen.Genome, qp: f32, scale: f32, rc: gen.RegCtx, coef: *[256]f32) !void {
     for (coef) |*c| c.* = 0;
     var npairs = try decUnary(ac, ps, CX_NP_U0, 4);
-    if (npairs > 3) npairs = 4 + try decUBits(ac, ps, CX_NP_B0, 6);
+    if (npairs > 3) npairs = 4 + try decUBits(ac, ps, CX_NP16_B0, 8);
     var k: u32 = 0;
     var i: u32 = 0;
     while (i < npairs) : (i += 1) {
         var run = try decUnary(ac, ps, CX_RN_U0, 4);
-        if (run > 3) run = 4 + try decUBits(ac, ps, CX_RN_B0, 6);
+        if (run > 3) run = 4 + try decUBits(ac, ps, CX_RN16_B0, 8);
         k += run;
         if (k >= 256) return error.Corrupt;
         const lvl = try acDecLevel(ac, ps);
@@ -563,7 +591,7 @@ fn BlockW(comptime ac_on: bool) type {
         }
         /// v0.8: big-TX levels — same pair coding, 256 zigzag slots.
         fn levels16(self: *@This(), lv: []const i32, last: usize) void {
-            if (ac_on) acEncLevels(&self.ac, &self.ps, lv, last) else packPairs(&self.bw, lv, last);
+            if (ac_on) acEncLevels16(&self.ac, &self.ps, lv, last) else packPairs(&self.bw, lv, last);
         }
         fn written(self: *@This()) usize {
             return if (ac_on) self.ac.n else self.bw.n;
@@ -749,6 +777,13 @@ fn idct16(coef: *const [256]f32, dst: []u8, stride: usize, idct_calls: *u64) voi
 // 170007151: 27.7 dB @ 0.225 bpp vs 31.7 dB @ 0.181 bpp).
 pub var qscale_override: f32 = 1.0;
 
+// v0.9: deterministic encoder work counter (pixel ops in motion search, subpel
+// interpolation and intra-mode trials). Encode wall-clock time is machine-
+// and load-dependent, so a fitness penalty on it ranks the same genome
+// differently on different CI runners; this counter never does. Reset and
+// read per clip by evalClip (single-threaded per eval process).
+pub var enc_work_px: u64 = 0;
+
 fn bandQ(qp: f32, scale: f32) f32 {
     return @max(1.0, qp * scale * qscale_override);
 }
@@ -786,6 +821,7 @@ fn levelQ16(g: *const gen.Genome, qp: f32, base_scale: f32, k: usize, rc: gen.Re
 /// (ox + hx/2, oy + hy/2), hx/hy in {-1,0,1}. Edge-clamped; identical on
 /// both sides by construction.
 fn interpBlock(prev: []const u8, pw: usize, ph: usize, ox: i32, oy: i32, hx: i32, hy: i32, out: *[64]u8) void {
+    enc_work_px += 64;
     const w: i32 = @intCast(pw);
     const h: i32 = @intCast(ph);
     for (0..8) |r| {
@@ -957,6 +993,7 @@ inline fn atPlane(p: []const u8, pw: usize, ph: usize, x: i32, y: i32) i32 {
 /// Quarter-pel prediction from prebuilt half-planes. Same semantics as
 /// interpBlockQ, byte-identical values (both clamp halves identically).
 fn mcBlockQ(prev: []const u8, hH: []const u8, hV: []const u8, hD: []const u8, pw: usize, ph: usize, ox: i32, oy: i32, qx: i32, qy: i32, out: *[64]u8) void {
+    enc_work_px += 64;
     for (0..8) |r| {
         for (0..8) |c| {
             const x: i32 = ox + @as(i32, @intCast(c));
@@ -1781,6 +1818,7 @@ fn encodePlaneT(
                         const ox: usize = @intCast(@as(i32, @intCast(sxv)) + dx);
                         const oy: usize = @intCast(@as(i32, @intCast(syv)) + dy);
                         var acc: u64 = 0;
+                        enc_work_px += if (fast) 64 else 256;
                         if (fast) {
                             var fr: usize = 0;
                             while (fr < 16) : (fr += 2) {
@@ -1867,14 +1905,25 @@ fn encodePlaneT(
         sy0: usize,
     };
     var sb_pend: ?SbPend = null;
+    // v0.9 fix: encoder-side twin of the decoder's skipmap. Columns of an odd
+    // row covered by a unified superblock committed in the even row above
+    // carry no syntax and must not be encoded again.
+    if (sb16_on and nbx > 256) return error.PlaneTooWide;
+    var enc_skip: [256]bool = @splat(false);
 
     var by: usize = 0;
     while (by < nby) : (by += 1) {
         const by_n: f32 = (@as(f32, @floatFromInt(by)) + 0.5) / @as(f32, @floatFromInt(nby));
+        if (sb16_on and (by % 2) == 0) {
+            for (0..nbx) |ci| enc_skip[ci] = false;
+        }
         var bx: usize = 0;
         while (bx < nbx) : (bx += 1) {
             const sx = bx * 8;
             const sy = by * 8;
+            if (sb16_on and (by % 2) == 1 and enc_skip[bx]) {
+                continue;
+            }
             // ---- v0.8 sb-start: trial the unified superblock mode ----------
             const sb_full = (by % 2 == 0) and (bx % 2 == 0) and (by + 2 <= nby) and (bx + 2 <= nbx);
             const sb_mixed = !is_i and do_refresh and (by == rrow or by + 1 == rrow);
@@ -1964,6 +2013,7 @@ fn encodePlaneT(
                     var trial: [64]u8 = undefined;
                     for (modes, 0..) |m, mi| {
                         intraPredict(m, enc, pw, ph, sx, sy, &trial, cfl_luma, cfl_lpw);
+                        enc_work_px += 128; // predict + error over 64 px
                         var err: u64 = 0;
                         for (0..64) |k| {
                             const s: i32 = @as(i32, ctx.block_src[k]);
@@ -2193,11 +2243,19 @@ fn encodePlaneT(
             }
 
             // ---- v0.8 sb-end: keep unified only if it wins RD --------------
+            // v0.9 fix: decide after the sb's TOP two legacy blocks. Those are
+            // the only legacy blocks contiguous with the sb flag in the
+            // raster-ordered stream; the v0.8 code decided after the BOTTOM
+            // pair, so its rollback discarded every block coded in between
+            // (rest of the row + start of the next) — every committed unified
+            // sb corrupted the stream (decoder error.Corrupt on all real
+            // clips; the 64x64 synthetic unit test never committed one).
+            // Legacy cost is estimated as 2x the measured top half.
             if (sb_pend) |pd| {
-                if (by == pd.sy0 + 1 and bx == pd.sx0 + 1) {
+                if (by == pd.sy0 and bx == pd.sx0 + 1) {
                     var err_a: u64 = 0;
                     var sr4: usize = 0;
-                    while (sr4 < 16) : (sr4 += 1) {
+                    while (sr4 < 8) : (sr4 += 1) {
                         const srow = src[src_base + (pd.sy0 * 8 + sr4) * pw + pd.sx0 * 8 ..][0..16];
                         const erow = enc[(pd.sy0 * 8 + sr4) * pw + pd.sx0 * 8 ..][0..16];
                         for (0..16) |sc| {
@@ -2205,7 +2263,8 @@ fn encodePlaneT(
                             err_a += @as(u64, @intCast(dv * dv));
                         }
                     }
-                    const rate_a = w.written() - pd.rate0;
+                    err_a *= 2;
+                    const rate_a = (w.written() - pd.rate0) * 2;
                     const lam: f32 = 0.85 * qp * qp * (0.5 + (gen.sb16Gene(g) - 0.5) * 2.0);
                     const cost_a = @as(f64, @floatFromInt(err_a)) + @as(f64, lam) * 8.0 * @as(f64, @floatFromInt(rate_a));
                     const cost_b = @as(f64, @floatFromInt(pd.err_b)) + @as(f64, lam) * 8.0 * @as(f64, @floatFromInt(pd.rate_b));
@@ -2217,7 +2276,8 @@ fn encodePlaneT(
                             @memcpy(enc[(pd.sy0 * 8 + sr5) * pw + pd.sx0 * 8 ..][0..16], pd.recon0[sr5 * 16 ..][0..16]);
                         }
                         SbU(ctx, &w, src, src_base, enc, prev, pw, ph, is_i, chroma, qp, iq_scale, pq_scale, ctx.cur_gop, pd.sx0 * 8, pd.sy0 * 8, ctx.opts.fast_sad);
-                        bx += 1; // skip the sb's 2nd column (loop ++ lands on the next sb)
+                        enc_skip[pd.sx0] = true;
+                        enc_skip[pd.sx0 + 1] = true;
                         sb_pend = null;
                         continue;
                     }
@@ -2237,6 +2297,7 @@ fn encodePlaneT(
 }
 
 fn sadBlock(a: *const [64]u8, b: []const u8, stride: usize, fast: bool) u64 {
+    enc_work_px += if (fast) 16 else 64;
     var acc: u64 = 0;
     if (fast) {
         var r: usize = 0;
@@ -2587,6 +2648,7 @@ pub fn evalClip(
         .mcD = try a.alloc(u8, clip.ysz),
     };
 
+    enc_work_px = 0;
     const t0 = std.Io.Clock.now(.awake, io);
     for (0..clip.frames) |fi| {
         const fb_start = ctx.bw.n;
@@ -2594,6 +2656,9 @@ pub fn evalClip(
         ctx.last_frame_bytes = ctx.bw.n - fb_start;
     }
     const t1 = std.Io.Clock.now(.awake, io);
+    // encoder work: search/interp/trial pixel ops + 64 per transform call;
+    // the decode below does not count
+    const enc_work = enc_work_px + (ctx.dct_calls + ctx.idct_calls) * 64;
     const enc_ns: i96 = t1.nanoseconds - t0.nanoseconds;
     const bitstream = bitbuf[0..ctx.bw.n];
 
@@ -2664,6 +2729,7 @@ pub fn evalClip(
         .msssim_y = acc_ms / nframes,
         .enc_ms = @as(f32, @floatFromInt(enc_ns)) / 1e6,
         .enc_mops = @as(f32, @floatFromInt(ctx.dct_calls + ctx.idct_calls)) * 64.0 / 1e6,
+        .enc_work_mops = @as(f32, @floatFromInt(enc_work)) / 1e6,
         .dec_mops = @as(f32, @floatFromInt(ctx.idct_calls)) * 64.0 / 1e6,
     };
 }
@@ -3148,6 +3214,11 @@ fn encodeAllBytes(alloc: std.mem.Allocator, clip: *const yuv.Clip, g: *const gen
     @memset(p1V, 128);
     @memset(p2V, 128);
     const bitbuf = try a.alloc(u8, 8 * 1024 * 1024);
+    // v0.9: decY holds every frame's recon (encodeFrame stores frame fi at
+    // fi*ysz). The helper used to pass the 1-frame working plane, which
+    // aliased prevY after the first swap (@memcpy alias panic) — invisible
+    // only because these tests never ran (see main.zig test block).
+    const decAll = try a.alloc(u8, @as(usize, clip.frames) * clip.ysz);
     var ctx = Ctx{
         .clip = clip,
         .g = g,
@@ -3158,9 +3229,9 @@ fn encodeAllBytes(alloc: std.mem.Allocator, clip: *const yuv.Clip, g: *const gen
         .prevY = p2Y,
         .prevU = p2U,
         .prevV = p2V,
-        .decY = p1Y,
-        .decU = p1U,
-        .decV = p1V,
+        .decY = decAll,
+        .decU = decAll,
+        .decV = decAll,
         .bw = .{ .buf = bitbuf },
         .br = .{ .buf = "" },
         .scratch = try a.alloc(u8, 1 << 20),
@@ -3200,6 +3271,72 @@ test "v0.8 closed loop holds with the superblock layer on" {
             try std.testing.expectEqual(@as(i32, -1), r.first_bad_block);
             try std.testing.expectEqual(@as(u32, 0), r.max_delta);
             try std.testing.expect(r.enc_y_psnr > 9.0);
+        }
+    }
+}
+
+/// v0.9: static vertical gradient + moving soft ball (the corpus "drift"
+/// structure). Static superblocks make skip16/intra16 win the RD decision,
+/// which the drifting-gradient synthClip never triggers.
+fn staticBallClip(alloc: std.mem.Allocator, w: u32, h: u32, frames: u32) !yuv.Clip {
+    const ysz: usize = @as(usize, w) * h;
+    const csz: usize = ysz / 4;
+    const y = try alloc.alloc(u8, @as(usize, frames) * ysz);
+    const u = try alloc.alloc(u8, @as(usize, frames) * csz);
+    const v = try alloc.alloc(u8, @as(usize, frames) * csz);
+    for (0..frames) |fi| {
+        const fy = y[@as(usize, fi) * ysz ..][0..ysz];
+        const bxc: i32 = @intCast(8 + fi * 5);
+        const byc: i32 = @intCast(h / 2);
+        for (0..h) |r| {
+            for (0..w) |c| {
+                // gentle slope (the corpus gradient seen through a crop):
+                // flat enough that unified intra16/skip16 win the RD trial
+                const base: i32 = 60 + @as(i32, @intCast(80 * r / (3 * h)));
+                const dx: i32 = @as(i32, @intCast(c)) - bxc;
+                const dy: i32 = @as(i32, @intCast(r)) - byc;
+                const d2 = dx * dx + dy * dy;
+                const px: i32 = if (d2 < 100) base + 70 - @divTrunc(d2, 2) else base;
+                fy[r * w + c] = @intCast(std.math.clamp(px, 0, 255));
+            }
+        }
+        @memset(u[@as(usize, fi) * csz ..][0..csz], 110);
+        @memset(v[@as(usize, fi) * csz ..][0..csz], 140);
+    }
+    return .{ .name = "ball", .w = w, .h = h, .frames = frames, .fps = 24, .ysz = ysz, .csz = csz, .y = y, .u = u, .v = v };
+}
+
+// v0.9 regression: the v0.8 layer corrupted every stream in which a unified
+// superblock actually WON the RD decision (rollback discarded blocks coded
+// after the sb flag). The closed-loop test above never committed one on its
+// 64x64 clip. Here the genomes are the ones the engagement test proves DO
+// commit unified sbs, on clips with several superblocks per row.
+test "v0.9 closed loop holds when unified superblocks are committed" {
+    const alloc = std.testing.allocator;
+    const sizes = [_][2]u32{ .{ 64, 64 }, .{ 128, 64 }, .{ 96, 48 } };
+    for (sizes) |wh| {
+        var clip = try staticBallClip(alloc, wh[0], wh[1], 5);
+        defer alloc.free(clip.y);
+        defer alloc.free(clip.u);
+        defer alloc.free(clip.v);
+        const variants = [_]gen.Genome{
+            genomeWithV8(31, 0.9, 0.6, 0.9, 0.9, 0.9, 0.9, 1.0), // AC path, sb16 max
+            genomeWithV8(32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.9), // byte path
+            genomeWithV8(33, 0.9, 0.0, 0.9, 0.9, 0.0, 0.0, 0.75),
+        };
+        for (&variants) |*g| {
+            var off = g.*;
+            off.g[22] = 0.0;
+            const b_on = try encodeAllBytes(alloc, &clip, g);
+            const b_off = try encodeAllBytes(alloc, &clip, &off);
+            if (wh[0] == 64) try std.testing.expect(b_on != b_off); // layer engaged
+            var reports = std.ArrayList(DebugReport).empty;
+            defer reports.deinit(alloc);
+            try debugRoundtrip(alloc, &clip, g, .{}, &reports, alloc);
+            for (reports.items) |r| {
+                try std.testing.expectEqual(@as(i32, -1), r.first_bad_block);
+                try std.testing.expectEqual(@as(u32, 0), r.max_delta);
+            }
         }
     }
 }
@@ -3303,3 +3440,4 @@ test "TEMP v0.8 P-frame path repro" {
         std.debug.print("P-frame {d}: enc={d:.2} dec={d:.2} bad={d} maxd={d}\n", .{ r.frame, r.enc_y_psnr, r.dec_y_psnr, r.first_bad_block, r.max_delta });
     }
 }
+

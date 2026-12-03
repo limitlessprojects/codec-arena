@@ -132,57 +132,26 @@ pub fn parseLine(line: []const u8) !?Genome {
         .tribe = try std.fmt.parseInt(u32, tok[4], 10),
         .g = undefined,
     };
-    for (0..16) |i| {
-        gm.g[i] = try std.fmt.parseFloat(f32, tok[5 + i]); // legacy effectors: fixed slots
+    // v0.9 fix: one rule for every width. Effectors are a prefix of the v6
+    // order, regulators (when present) are the last 6 tokens. The v0.8 parser
+    // tested each structural slot against an explicit list of widths that
+    // FORGOT n == 34: every v6 line (what evolve.py and `arena screen` write)
+    // had intra_pred/deblock/entropy/cfl/cdef/qpel silently forced to 0.0.
+    // From Oct 30 the oracle measured every bot with the whole AV1-lineup
+    // switched off, whatever its genes said.
+    const n_eff: usize = if (n == 21) 16 else n - 5 - NR;
+    for (0..NG) |i| {
+        gm.g[i] = if (i < n_eff)
+            try std.fmt.parseFloat(f32, tok[5 + i])
+        else
+            NEW_GENE_LEGACY; // migration: exact legacy behavior
     }
-    if (n == 29 or n == 32 or n == 33) {
-        gm.g[16] = try std.fmt.parseFloat(f32, tok[21]); // v0.4: intra_pred
-        gm.g[17] = try std.fmt.parseFloat(f32, tok[22]); // v0.4: deblock
-    } else {
-        gm.g[16] = NEW_GENE_LEGACY; // migration: exact legacy behavior
-        gm.g[17] = NEW_GENE_LEGACY;
-    }
-    if (n == 32 or n == 33) {
-        gm.g[18] = try std.fmt.parseFloat(f32, tok[23]); // v0.5: entropy
-        gm.g[19] = try std.fmt.parseFloat(f32, tok[24]); // v0.5: cfl
-        gm.g[20] = try std.fmt.parseFloat(f32, tok[25]); // v0.5: cdef
-    } else {
-        gm.g[18] = NEW_GENE_LEGACY;
-        gm.g[19] = NEW_GENE_LEGACY;
-        gm.g[20] = NEW_GENE_LEGACY;
-    }
-    if (n == 33) {
-        gm.g[21] = try std.fmt.parseFloat(f32, tok[26]); // v0.5b: qpel
-    } else {
-        gm.g[21] = NEW_GENE_LEGACY;
-    }
-    if (n == 34) {
-        gm.g[22] = try std.fmt.parseFloat(f32, tok[27]); // v0.8: sb16
-    } else {
-        gm.g[22] = NEW_GENE_LEGACY;
-    }
-    if (n == 27) {
-        for (0..NR) |i| {
-            gm.reg[i] = try std.fmt.parseFloat(f32, tok[21 + i]);
-        }
-    } else if (n == 29) {
-        for (0..NR) |i| {
-            gm.reg[i] = try std.fmt.parseFloat(f32, tok[23 + i]);
-        }
-    } else if (n == 32) {
-        for (0..NR) |i| {
-            gm.reg[i] = try std.fmt.parseFloat(f32, tok[26 + i]);
-        }
-    } else if (n == 33) {
-        for (0..NR) |i| {
-            gm.reg[i] = try std.fmt.parseFloat(f32, tok[27 + i]);
-        }
-    } else if (n == 34) {
-        for (0..NR) |i| {
-            gm.reg[i] = try std.fmt.parseFloat(f32, tok[28 + i]);
-        }
-    } else {
+    if (n == 21) {
         for (0..NR) |i| gm.reg[i] = 0.5; // v1: neutral regulators
+    } else {
+        for (0..NR) |i| {
+            gm.reg[i] = try std.fmt.parseFloat(f32, tok[5 + n_eff + i]);
+        }
     }
     return gm;
 }
@@ -337,7 +306,7 @@ test "parse and format v4 lines round-trip all 21 effectors" {
     for (0..NR) |i| g.reg[i] = @floatFromInt((i * 11 % 17) + 1);
     for (0..NG) |i| g.g[i] /= 24.0;
     for (0..NR) |i| g.reg[i] /= 18.0;
-    var buf: [128]u8 = undefined;
+    var buf: [512]u8 = undefined; // v6 lines are ~210 chars
     const line = try formatLine(&g, &buf);
     const back = (try parseLine(line)).?;
     try std.testing.expectEqual(g.id, back.id);
@@ -362,7 +331,7 @@ test "v4 line migrates qpel to legacy 0.0; v5 line round-trips" {
     try std.testing.expectEqual(@as(f32, 0.0), m4.g[21]); // qpel legacy = exact v0.5 MC
     try std.testing.expect(!qpelOn(&m4));
     // v5: qpel on
-    var buf: [128]u8 = undefined;
+    var buf: [512]u8 = undefined; // v6 lines are ~210 chars
     var g5 = Genome{ .id = 10, .gen = 2, .pa = 0, .pb = 0, .tribe = 1, .g = @splat(0.3) };
     g5.g[21] = 0.9;
     const line = try formatLine(&g5, &buf);

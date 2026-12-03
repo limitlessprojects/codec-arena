@@ -142,6 +142,12 @@ def run_eval(zig_bin, corpus, pop, out_csv, fast=True, qscale=None, clip_list=No
                 r["msssim"] = float(t[7])
             if len(t) >= 9:
                 r["msssim_db"] = float(t[8])
+            # v0.9: deterministic encoder work (Mpx-ops: motion search, subpel
+            # interp, intra trials, transforms). REPORTED only — it does not
+            # yet count deblock/CDEF/entropy work, so it must not replace the
+            # wall-clock term in fitness until it does.
+            if len(t) >= 10:
+                r["enc_work_mops"] = float(t[9])
             res[int(t[0])] = r
     os.remove(out_csv + ".pop")
     return res
@@ -306,6 +312,9 @@ def main():
     ap.add_argument("--threads", type=int, default=4, help="screen kernel threads")
     ap.add_argument("--model", default="state/surrogate.txt",
                     help="surrogate weights (153/159/161 legacy, 164 v4, 165 v5, or 166 v6 compact floats)")
+    ap.add_argument("--real-corpus", default="corpus/real",
+                    help="v0.9 report-only real-video corpus (tools/fetch_real_corpus.py); "
+                         "the champion is measured on it if present, never selected on it")
     ap.add_argument("--rd-sweep", action="store_true", default=True)
     ap.add_argument("--probe", action="store_true", default=True,
                     help="canalization probe: epsilon-mutant sweep of the champion")
@@ -354,6 +363,11 @@ def main():
     population = population[:args.pop]
 
     all_csv = open(os.path.join(args.out_dir, "results_all.csv"), "w")
+    # v0.9: oracle_rows.csv = (metric, fit, genes...) for EVERY oracle eval.
+    # results_all.csv carries ids only, so the global surrogate could never be
+    # refit from fresh data and went stale when fitness moved to MS-SSIM. The
+    # merge job refits state/surrogate.txt from these rows (tools/refit_surrogate.py).
+    rows_csv = open(os.path.join(args.out_dir, "oracle_rows.csv"), "w")
     n_evals = 0
     n_screens = 0
     sigma0 = cfg["sigma0"]
@@ -391,6 +405,9 @@ def main():
             if r is None:
                 continue
             g["fit"] = fitness(g, r, cfg)
+            rows_csv.write(("msssim_db" if wants_msssim(cfg) and r.get("msssim_db") is not None
+                            else "psnr") + f",{g['fit']:.5f},"
+                           + ",".join(f"{x:.5f}" for x in g["g"]) + "\n")
             all_csv.write(f"{g['id']},{g['gen']},{g['fit']:.4f},{r['psnr']:.2f},"
                           f"{r['bpp']:.4f},{r['dec_mops']:.2f}\n")
         population = [g for g in population if "fit" in g]
@@ -502,6 +519,7 @@ def main():
             lf.write(json.dumps(lline) + "\n")
 
     all_csv.close()
+    rows_csv.close()
 
     # ---- CROWNING EVAL (v0.7): the final population is measured on the FULL
     # corpus — pool + holdout, no subset filter. These are the numbers the
@@ -605,13 +623,34 @@ def main():
         # pick point closest to anchor PSNR from above-or-near
         best_pt = min(rd_points, key=lambda p: abs(p["psnr"] - anchor_psnr))
         with open(os.path.join(args.out_dir, "rd.json"), "w") as f:
-            json.dump({"shard": args.shard, "anchor_psnr": anchor_psnr,
+            json.dump({"shard": args.shard, "id": champ["id"], "anchor_psnr": anchor_psnr,
                        "champion": best_pt, "curve": rd_points}, f, indent=1)
+
+    # ---- v0.9 real-video report (never feeds selection or crowning) ----
+    real_spec = os.path.join(args.real_corpus, "corpus.txt")
+    if os.path.exists(real_spec):
+        try:
+            curve = []
+            for m in cfg.get("rd_qscale", [0.6, 0.8, 1.0, 1.25, 1.5, 1.8, 2.2, 2.8, 3.5]):
+                gg = dict(champ)
+                gg["g"] = list(champ["g"])
+                rr = run_eval(args.zig, args.real_corpus, [gg],
+                              os.path.join(args.out_dir, "real.csv"), qscale=m)[champ["id"]]
+                n_evals += 1
+                curve.append({"qscale": m, "psnr": rr["psnr"], "bpp": rr["bpp"],
+                              "msssim_db": rr.get("msssim_db")})
+            with open(os.path.join(args.out_dir, "real.json"), "w") as f:
+                json.dump({"shard": args.shard, "id": champ["id"],
+                           "point": next(p for p in curve if p["qscale"] == 1.0),
+                           "curve": curve}, f, indent=1)
+        except Exception as e:  # report-only: never fail a shard over it
+            print(f"[shard {args.shard}] real-video report skipped: {e}", flush=True)
 
     with open(os.path.join(args.out_dir, "champion.json"), "w") as f:
         cj = {"shard": args.shard,
               "metric": cfg.get("metric") or cfg.get("q_metric") or "psnr",
               "corpus_tag": cfg.get("corpus_tag", "v05"),
+              "protocol": cfg.get("protocol", "legacy"),
               **champ, "metrics": res[champ["id"]]}
         if probe:
             cj["canalization"] = probe

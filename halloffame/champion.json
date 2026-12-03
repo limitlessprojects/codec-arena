@@ -1,5 +1,8 @@
 {
  "shard": 16,
+ "metric": "msssim_db",
+ "corpus_tag": "v07",
+ "protocol": "v0.9",
  "id": 9501600035,
  "gen": 28,
  "pa": 160006594,
@@ -29,30 +32,27 @@
   0.12213894252413611,
   0.0,
   0.0,
+  0.0,
   0.5072,
   0.9608,
   0.5027318769105629,
   0.0,
   0.4455844955068359
  ],
- "fit": 9.10324,
+ "fit": 7.42836,
  "metrics": {
-  "psnr": 28.06,
-  "bpp": 0.1458,
+  "psnr": 25.0,
+  "bpp": 0.2088,
   "enc_ms10": 2643.2,
-  "dec_mops": 18.82,
-  "psnr_u": 35.51,
-  "psnr_v": 35.5,
-  "msssim": 0.87951,
-  "msssim_db": 11.0708
+  "dec_mops": 38.28,
+  "psnr_u": 33.6,
+  "psnr_v": 33.6,
+  "msssim": 0.84226,
+  "msssim_db": 9.8694
  },
- "canalization": {
-  "canalization_median_delta": 0.0081,
-  "n_mutants": 56,
-  "worst_gene": "keyint",
-  "worst_delta": -1.4391,
-  "polish_gain": 0.0095
- },
- "fit_merge": 9.1032,
- "fit_shard": 9.10324
+ "remeasured": {
+  "from": "halloffame/champion_legacy.json",
+  "why": "v0.9 oracle fixes + current corpus; the stored legacy metrics (28.06 dB / 11.07 MS-SSIM dB @ 0.1458 bpp) do not reproduce. Deterministic metrics re-measured; enc_ms10 kept from the CI measurement (wall-clock).",
+  "legacy_fit": 9.1032
+ }
 }

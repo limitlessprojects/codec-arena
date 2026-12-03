@@ -64,6 +64,7 @@ def main():
     n_evals = 0
     n_screens = 0
     lessons = []
+    control_ids = set()
 
     for sd in shard_dirs:
         ec = os.path.join(sd, "evals_count.txt")
@@ -71,13 +72,19 @@ def main():
             with open(ec) as f:
                 n_evals += int(f.read().strip() or 0)
         sc = os.path.join(sd, "screens_count.txt")
+        shard_screens = None
         if os.path.exists(sc):
             with open(sc) as f:
-                n_screens += int(f.read().strip() or 0)
+                shard_screens = int(f.read().strip() or 0)
+                n_screens += shard_screens
         cj = os.path.join(sd, "champion.json")
         if os.path.exists(cj):
             with open(cj) as f:
-                champs.append(json.load(f))
+                cjd = json.load(f)
+                champs.append(cjd)
+                # v0.9 ablation: a shard that screened nothing is a control
+                if shard_screens == 0:
+                    control_ids.add(id(cjd))
         lj = os.path.join(sd, "lessons.jsonl")
         if os.path.exists(lj):
             with open(lj) as f:
@@ -197,7 +204,29 @@ def main():
             m = c.get("metrics", {})
             return "msssim" if (m.get("msssim_db") is not None or m.get("msssim") is not None) else "psnr"
         cross_era = prev is not None and era(cand) != era(prev)
-        dethrone = prev is None or (not cross_era and fits(cand) > fits(prev))
+        # v0.9 protocol law: if the oracle itself changed (same genome would
+        # measure differently), the incumbent's stored numbers are not
+        # comparable to anything measured now. Archive it under its protocol
+        # and let this run's best re-baseline the seat.
+        cur_proto = cfg.get("protocol", "legacy")
+        cross_proto = (prev is not None and not cross_era
+                       and prev.get("protocol", "legacy") != cur_proto
+                       and cand.get("protocol", "legacy") == cur_proto)
+        if cross_proto:
+            arch = os.path.join(repo, "halloffame",
+                                f"champion_{prev.get('protocol', 'legacy').replace('.', '')}.json")
+            if not os.path.exists(arch):
+                with open(arch, "w") as f:
+                    json.dump(prev, f, indent=1)
+            # the Pareto archive was measured under the old oracle too
+            par = os.path.join(repo, "halloffame", "pareto.json")
+            if os.path.exists(par):
+                os.replace(par, os.path.join(repo, "halloffame",
+                           f"pareto_{prev.get('protocol', 'legacy').replace('.', '')}.json"))
+            report.append(f"protocol change {prev.get('protocol', 'legacy')} -> {cur_proto}: "
+                          f"champion {prev['id']} archived to {os.path.basename(arch)}; "
+                          f"seat re-baselined by this run's best")
+        dethrone = prev is None or cross_proto or (not cross_era and fits(cand) > fits(prev))
         if cross_era:
             # v0.6a era migration law (deployed design): cross-era fitness
             # scales are incomparable, so the candidate CANNOT dethrone — the
@@ -252,29 +281,135 @@ def main():
     except Exception as e:
         print(f"WARNING: pareto archive skipped: {e}")
 
-    # ---- BD-rate vs anchors (v0.5d) ----
+    # ---- BD-rate vs anchors (v0.5d; v0.9: both metrics, honest overlap) ----
     # The standard codec comparison metric, computed from the champion's RD
-    # sweep (rd.json) against the anchor codec curves (baseline.json).
+    # sweep (rd.json) against the anchor codec curves (baseline.json), on
+    # BOTH quality axes: PSNR (the anchor-era bar) and MS-SSIM dB (the axis
+    # selection actually optimizes). An empty table means the curves do not
+    # overlap — said out loud, never silently dropped.
+    q_key = "msssim_db" if load_cfg(repo).get("q_metric") == "msssim_db" else "psnr"
     bd_section = []
     try:
+        sys.path.insert(0, os.path.join(repo, "tools"))
         import bdrate as _bdrate
+        # The standing champion's RD curve: from this run's shard if it was
+        # crowned now (persisted to halloffame/champion_rd.json), else the
+        # persisted copy. Before v0.9 a retained champion had no curve, so the
+        # BD table silently vanished on every run without a new crowning.
         rd_p = os.path.join(args.in_dir, f"shard-{hof_champ['shard']}", "rd.json") if hof_champ else None
-        if rd_p and os.path.exists(rd_p) and base and isinstance(base.get("codecs"), dict):
-            with open(rd_p) as f:
-                rd = json.load(f)
-            bds = _bdrate.champion_vs_anchors(rd, base)
-            if bds:
-                bd_section = ["",
-                              f"## Champion BD-rate vs anchors (champion curve minus anchor curve; "
-                              f"negative = champion needs fewer bits, positive = more)", "",
-                              "| codec | BD-rate |", "|---|---|"]
-                for cname, bd in bds:
-                    bd_section.append(f"| {cname} | {bd:+.2f}% |")
-                bd_section.append("")
-                report.append("champion BD-rate vs anchors: "
-                              + ", ".join(f"{c} {b:+.1f}%" for c, b in bds))
+        hof_rd_p = os.path.join(repo, "halloffame", "champion_rd.json")
+        if base and isinstance(base.get("codecs"), dict):
+            rd = None
+            if rd_p and os.path.exists(rd_p):
+                with open(rd_p) as f:
+                    rd = json.load(f)
+                if rd.get("id") in (None, hof_champ.get("id")):
+                    rd["id"] = hof_champ.get("id")
+                    with open(hof_rd_p, "w") as f:
+                        json.dump(rd, f, indent=1)
+                else:
+                    rd = None
+            if rd is None and os.path.exists(hof_rd_p):
+                with open(hof_rd_p) as f:
+                    rd = json.load(f)
+                if rd.get("id") != hof_champ.get("id"):
+                    rd = None
+            bd_section = ["", "## Champion vs real codecs at EQUAL quality", "",
+                          "BD-rate = average extra bits the champion's RD curve needs vs the",
+                          "codec's curve over their common quality range (positive = champion",
+                          "spends more bits). Point gap = extra bits at the champion's own",
+                          "operating point. Selection metric: **" + q_key + "**.", "",
+                          "| codec | BD-rate (PSNR) | BD-rate (MS-SSIM dB) | point gap (" + q_key + ") |",
+                          "|---|---|---|---|"]
+            bd_p = dict(_bdrate.champion_vs_anchors(rd, base, "psnr")) if rd else {}
+            bd_m = dict(_bdrate.champion_vs_anchors(rd, base, "msssim_db")) if rd else {}
+            gaps = {c: (b, g) for c, b, g in
+                    _bdrate.point_gaps(hof_champ["metrics"], base, q_key)} if hof_champ else {}
+            fmt = lambda v: "n/a (no overlap)" if v is None else f"{v:+.1f}%"
+            for cname in base["codecs"]:
+                g = gaps.get(cname)
+                if g and isinstance(g[1], str):
+                    gtxt = (f"{g[1]}% ({cname}'s lowest-rate point already beats the champion's "
+                            f"quality at {g[0]:.4f} bpp)")
+                elif g:
+                    gtxt = f"{g[1]:+.1f}% ({cname} needs {g[0]:.4f} bpp)"
+                else:
+                    gtxt = "n/a (outside curve)"
+                bd_section.append(f"| {cname} | {fmt(bd_p.get(cname))} | {fmt(bd_m.get(cname))} | {gtxt} |")
+            bd_section.append("")
+            if bd_p or bd_m or gaps:
+                report.append("champion vs anchors: " + ", ".join(
+                    f"{c} BD {fmt(bd_m.get(c, bd_p.get(c)))}" for c in base["codecs"]))
     except Exception as e:
         print(f"WARNING: BD-rate skipped: {e}")
+
+    # ---- v0.9 real-video report: this run's best bot vs the anchors on real
+    # camera clips (Xiph derf, report-only corpus; never used for selection).
+    real_section = []
+    try:
+        brp = os.path.join(args.in_dir, "baseline_real.json")
+        if champs and os.path.exists(brp):
+            best = max(champs, key=fits)
+            rj = os.path.join(args.in_dir, f"shard-{best['shard']}", "real.json")
+            if os.path.exists(rj):
+                breal = json.load(open(brp))
+                rreal = json.load(open(rj))
+                with open(os.path.join(repo, "benchmarks", "baseline_real.json"), "w") as f:
+                    json.dump(breal, f, indent=1)
+                pt = rreal["point"]
+                real_section = ["", "## Real video check (Xiph derf clips, report-only)", "",
+                                f"This run's best bot {rreal['id']} on real camera video: "
+                                f"{pt['psnr']:.2f} dB PSNR / {pt['msssim_db']:.2f} MS-SSIM dB "
+                                f"@ {pt['bpp']:.4f} bpp. Never used for selection — it measures "
+                                f"whether wins on the synthetic corpus transfer.", "",
+                                "| codec | BD-rate (PSNR) | BD-rate (MS-SSIM dB) | point gap (" + q_key + ") |",
+                                "|---|---|---|---|"]
+                bp_ = dict(_bdrate.champion_vs_anchors(rreal, breal, "psnr"))
+                bm_ = dict(_bdrate.champion_vs_anchors(rreal, breal, "msssim_db"))
+                gp_ = {c: (b, g) for c, b, g in _bdrate.point_gaps(pt, breal, q_key)}
+                fmt2 = lambda v: "n/a (no overlap)" if v is None else f"{v:+.1f}%"
+                for cname in (breal.get("codecs") or {}):
+                    g = gp_.get(cname)
+                    gt = ("n/a" if not g else (f"{g[1]}% (lowest-rate point already better)"
+                                               if isinstance(g[1], str) else f"{g[1]:+.1f}%"))
+                    real_section.append(f"| {cname} | {fmt2(bp_.get(cname))} | {fmt2(bm_.get(cname))} | {gt} |")
+                real_section.append("")
+    except Exception as e:
+        print(f"WARNING: real-video report skipped: {e}")
+
+    # ---- v0.9 surrogate ablation: screened shards vs control shards ----
+    # The workflow runs the last shards with --screens 0 (classic GA, same
+    # oracle budget). If the 2.65e9-screens/gen funnel is worth its CI
+    # minutes, screened champions must beat control champions. Accumulated
+    # across runs in state/ablation.json so the verdict is not one-run noise.
+    ablation_section = []
+    try:
+        ctrl = [fits(c) for c in champs if id(c) in control_ids]
+        scr = [fits(c) for c in champs if id(c) not in control_ids]
+        if ctrl and scr:
+            ab_p = os.path.join(repo, "state", "ablation.json")
+            ab = json.load(open(ab_p)) if os.path.exists(ab_p) else {"runs": []}
+            ab["runs"].append({"screened_mean": round(sum(scr) / len(scr), 4),
+                               "screened_best": round(max(scr), 4),
+                               "control_mean": round(sum(ctrl) / len(ctrl), 4),
+                               "control_best": round(max(ctrl), 4),
+                               "n_screened": len(scr), "n_control": len(ctrl)})
+            ab["runs"] = ab["runs"][-200:]
+            with open(ab_p, "w") as f:
+                json.dump(ab, f, indent=1)
+            rs = ab["runs"]
+            d = [r["screened_mean"] - r["control_mean"] for r in rs]
+            wins = sum(1 for x in d if x > 0)
+            ablation_section = ["", "## Surrogate ablation (screens on vs off, same oracle budget)", "",
+                                f"Runs measured: {len(rs)}. Screened shards' mean champion fitness beat the "
+                                f"controls in {wins}/{len(rs)} runs; mean difference "
+                                f"{sum(d) / len(d):+.3f} fitness. This run: screened "
+                                f"{rs[-1]['screened_mean']:.3f} (best {rs[-1]['screened_best']:.3f}) vs "
+                                f"control {rs[-1]['control_mean']:.3f} (best {rs[-1]['control_best']:.3f}).", ""]
+            report.append(f"ablation: screened {rs[-1]['screened_mean']:.3f} vs control "
+                          f"{rs[-1]['control_mean']:.3f}")
+    except Exception as e:
+        print(f"WARNING: ablation skipped: {e}")
 
     # ---- LEADERBOARD.md ----
     # (fits() and cfg from the champion block above; one fitness everywhere.)
@@ -290,12 +425,15 @@ def main():
           "a candidate judged cheaply; only the oracle (real encode+decode) can",
           "put a bot on this board.", ""]
     if base and isinstance(base.get("codecs"), dict):
-        lb += ["## The bar (real codecs, same corpus, same PSNR instrument)", "",
-               "| codec | PSNR | bpp |", "|---|---|---|"]
+        lb += ["## The bar (real codecs, same corpus, same PSNR + MS-SSIM instrument)", "",
+               "Point shown per codec: its rate point closest to the x264 target quality.",
+               "Bits are raw elementary-stream bytes (no container), same as the bots.", "",
+               "| codec | PSNR | MS-SSIM dB | bpp |", "|---|---|---|---|"]
         for cname, pts in base["codecs"].items():
             if isinstance(pts, list) and pts:
                 p = min(pts, key=lambda q: abs(q["psnr"] - (base.get("target_psnr") or 34)))
-                lb.append(f"| {cname} | {p['psnr']} | {p['bpp']} |")
+                ms = p.get("msssim_db")
+                lb.append(f"| {cname} | {p['psnr']} | {'n/a' if ms is None else ms} | {p['bpp']} |")
         lb.append("")
     if champs:
         lb += ["## Shard champions (this run)", "",
@@ -307,17 +445,27 @@ def main():
                       f"{m['psnr']:.2f} | {m['bpp']:.4f} | {ms:.4f} |")
         lb.append("")
         if base and base.get("target_psnr") and hof_champ is not None:
+            # v0.9: no hardcoded anchor numbers — both sides come from data.
             c = hof_champ
             m = c["metrics"]
-            lb.append(f"Champion vs the x264 bar ({base['target_psnr']} dB): "
-                      f"champion {m['psnr']:.2f} dB @ {m['bpp']:.4f} bpp — "
-                      f"quality gap {base['target_psnr'] - m['psnr']:.1f} dB, "
-                      f"bits gap {m['bpp']:.4f} vs 0.161 (x264 qp40 point).")
+            tb = base.get("target_bpp")
+            if tb is None:
+                x = [p for p in base["codecs"].get("x264", []) if isinstance(p, dict)]
+                tb = next((p["bpp"] for p in x if p["psnr"] == base["target_psnr"]), None)
+            line = (f"Champion: {m['psnr']:.2f} dB PSNR"
+                    + (f" / {m['msssim_db']:.2f} MS-SSIM dB" if m.get("msssim_db") is not None else "")
+                    + f" @ {m['bpp']:.4f} bpp. x264 target point: {base['target_psnr']} dB PSNR"
+                    + (f" @ {tb} bpp" if tb is not None else "") + ".")
+            lb.append(line + " Equal-quality gaps are in the table below.")
             lb.append("")
         if pareto_section:
             lb += pareto_section
         if bd_section:
             lb += bd_section
+        if real_section:
+            lb += real_section
+        if ablation_section:
+            lb += ablation_section
         lb += ["## Gene credit (which genes selection rewards)", "",
                "See [GENE_CREDIT.md](GENE_CREDIT.md) — mined from every recorded",
                "generation's selection signals plus the champion lineage drift."]
