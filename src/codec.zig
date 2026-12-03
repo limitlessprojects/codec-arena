@@ -35,13 +35,14 @@ pub const ClipStats = struct {
     enc_ms: f32,
     enc_mops: f32, // (dct+idct calls)*64 / 1e6
     enc_work_mops: f32, // v0.9 deterministic encoder work (Mpx-ops), see enc_work_px
+    work: Work = .{}, // v0.10 categorized encoder counts (see Work)
     dec_mops: f32, // idct calls*64 / 1e6
 };
 
 // ---------------------------------------------------------------- DCT tables
 
 var dct_tab: [64]f32 = undefined; // t[u*8 + x] = c(u)/2 * cos((2x+1)u*pi/16)
-var dct16_tab: [256]f32 = undefined; // v0.8: t[u*16 + x] = c(u)/2 * cos((2x+1)u*pi/32)
+var dct16_tab: [256]f32 = undefined; // v0.8: t[u*16 + x] = sqrt(2/16) c(u) cos((2x+1)u*pi/32)
 var dct_ready = false;
 
 fn initDct() void {
@@ -58,7 +59,10 @@ fn initDct() void {
         const cu: f32 = if (u == 0) @sqrt(0.5) else 1.0;
         for (0..16) |x| {
             const ang = pi * (2.0 * @as(f32, @floatFromInt(x)) + 1.0) * @as(f32, @floatFromInt(u)) / 32.0;
-            dct16_tab[u * 16 + x] = 0.5 * cu * @cos(ang);
+            // v0.10 fix: orthonormal scale for N=16 is sqrt(2/16), not the
+            // 8-point 1/2. With 1/2 the forward and inverse each gained
+            // sqrt(2), so every 16x16 residual came back DOUBLED.
+            dct16_tab[u * 16 + x] = @sqrt(2.0 / 16.0) * cu * @cos(ang);
         }
     }
     dct_ready = true;
@@ -125,6 +129,7 @@ const BW = struct {
     bn: u5 = 0,
 
     fn put(self: *BW, b: u8) void {
+        work.bytes += 1;
         self.flushBits(); // byte-level writes are always byte-aligned
         self.buf[self.n] = b;
         self.n += 1;
@@ -217,7 +222,12 @@ const BR = struct {
         self.syncByte();
         const z = try self.getUvarint();
         const v: i64 = @bitCast(z >> 1);
-        return if (z & 1 != 0) ~v + 1 else v;
+        // v0.10 fix: zigzag maps -n to 2n-1, so an odd z decodes to
+        // ~(z >> 1) = -(z >> 1) - 1. The old `~v + 1` (= -v) returned every
+        // negative value one step too close to zero: on the byte path every
+        // negative coefficient level and MV component decoded wrong, and the
+        // decoder drifted away from the encoder from the first block on.
+        return if (z & 1 != 0) ~v else v;
     }
     fn getU8(self: *BR) !u8 {
         self.syncByte();
@@ -311,6 +321,7 @@ const ACEnc = struct {
     }
 
     fn encodeBit(self: *ACEnc, ps: *Probs, ci: usize, bit: u1) void {
+        work.ac_bits += 1;
         const p = &ps[ci];
         const bound: u32 = (self.range >> PROB_BITS) * @as(u32, p.*);
         if (bit == 0) {
@@ -686,6 +697,7 @@ fn BlockR(comptime ac_on: bool) type {
 // ------------------------------------------------------------ block coding
 
 fn dct8(src: []const u8, out: *[64]f32) void {
+    work.tx8 += 1;
     var tmp: [64]f32 = undefined;
     for (0..8) |r| {
         for (0..8) |u| {
@@ -707,6 +719,7 @@ fn dct8(src: []const u8, out: *[64]f32) void {
 }
 
 fn idct8(coef: *const [64]f32, dst: []u8, stride: usize, idct_calls: *u64) void {
+    work.tx8 += 1;
     var tmp: [64]f32 = undefined;
     for (0..8) |v| {
         for (0..8) |x| {
@@ -715,10 +728,18 @@ fn idct8(coef: *const [64]f32, dst: []u8, stride: usize, idct_calls: *u64) void 
             tmp[x * 8 + v] = s;
         }
     }
+    // tmp[x*8+v] holds the horizontal inverse for vertical frequency v at
+    // spatial column x; the vertical inverse runs over v and produces spatial
+    // ROW r. v0.10 fix: the pre-v0.10 loop indexed tmp by the row and the
+    // table by the column, writing pixel (c, r) into (r, c) — every 8x8 block
+    // was reconstructed TRANSPOSED. Encoder and decoder shared the bug, so
+    // the stream stayed in sync, but any block that is not symmetric about
+    // its diagonal (text, edges, texture) decoded wrong no matter how many
+    // bits were spent: the arena's flat RD curve / ~25 dB quality ceiling.
     for (0..8) |r| {
         for (0..8) |c| {
             var s: f32 = 0;
-            for (0..8) |v| s += tmp[r * 8 + v] * dct_tab[v * 8 + c];
+            for (0..8) |v| s += tmp[c * 8 + v] * dct_tab[v * 8 + r];
             const px: i32 = @intFromFloat(@round(s + 128.0));
             dst[r * stride + c] = @intCast(std.math.clamp(px, 0, 255));
         }
@@ -729,6 +750,7 @@ fn idct8(coef: *const [64]f32, dst: []u8, stride: usize, idct_calls: *u64) void 
 // ---- v0.8: 16x16 transform (the superblock's big TX; direct separable
 // matrix product, same orthonormal DCT-II convention as dct8) ----
 fn dct16(src: []const u8, out: *[256]f32) void {
+    work.tx16 += 1;
     var tmp: [256]f32 = undefined;
     for (0..16) |r| {
         for (0..16) |u| {
@@ -749,6 +771,92 @@ fn dct16(src: []const u8, out: *[256]f32) void {
     }
 }
 fn idct16(coef: *const [256]f32, dst: []u8, stride: usize, idct_calls: *u64) void {
+    work.tx16 += 1;
+    var tmp: [256]f32 = undefined;
+    for (0..16) |v| {
+        for (0..16) |x| {
+            var s: f32 = 0;
+            for (0..16) |u| s += coef[v * 16 + u] * dct16_tab[u * 16 + x];
+            tmp[x * 16 + v] = s;
+        }
+    }
+    // v0.10 fix: same transposition bug as idct8 (see there).
+    for (0..16) |r| {
+        for (0..16) |c| {
+            var s: f32 = 0;
+            for (0..16) |v| s += tmp[c * 16 + v] * dct16_tab[v * 16 + r];
+            const px: i32 = @intFromFloat(@round(s + 128.0));
+            dst[r * stride + c] = @intCast(std.math.clamp(px, 0, 255));
+        }
+    }
+    idct_calls.* += 1;
+}
+
+// ---- v0.10: signed residual transforms -------------------------------
+// The pre-v0.10 residual path stored (src - pred) in a u8 with a +128 offset,
+// so any prediction error beyond +-127 was clipped BEFORE the transform and
+// could never be coded, whatever the bitrate (a hard edge against a stale or
+// wrong prediction: 235 vs 45 reconstructed as 172). Residuals are now i16
+// end to end: forward DCT on the signed residual, inverse DCT to a signed
+// residual, one clamp at the final pred + residual.
+fn dct8s(src: *const [64]i16, out: *[64]f32) void {
+    work.tx8 += 1;
+    var tmp: [64]f32 = undefined;
+    for (0..8) |r| {
+        for (0..8) |u| {
+            var s: f32 = 0;
+            for (0..8) |x| s += @as(f32, @floatFromInt(src[r * 8 + x])) * dct_tab[u * 8 + x];
+            tmp[r * 8 + u] = s;
+        }
+    }
+    for (0..8) |u| {
+        for (0..8) |v| {
+            var s: f32 = 0;
+            for (0..8) |r| s += tmp[r * 8 + u] * dct_tab[v * 8 + r];
+            out[v * 8 + u] = s;
+        }
+    }
+}
+fn idct8s(coef: *const [64]f32, out: *[64]i16, idct_calls: *u64) void {
+    work.tx8 += 1;
+    var tmp: [64]f32 = undefined;
+    for (0..8) |v| {
+        for (0..8) |x| {
+            var s: f32 = 0;
+            for (0..8) |u| s += coef[v * 8 + u] * dct_tab[u * 8 + x];
+            tmp[x * 8 + v] = s;
+        }
+    }
+    for (0..8) |r| {
+        for (0..8) |c| {
+            var s: f32 = 0;
+            for (0..8) |v| s += tmp[c * 8 + v] * dct_tab[v * 8 + r];
+            const px: i32 = @intFromFloat(@round(std.math.clamp(s, -1024.0, 1024.0)));
+            out[r * 8 + c] = @intCast(std.math.clamp(px, -510, 510));
+        }
+    }
+    idct_calls.* += 1;
+}
+fn dct16s(src: *const [256]i16, out: *[256]f32) void {
+    work.tx16 += 1;
+    var tmp: [256]f32 = undefined;
+    for (0..16) |r| {
+        for (0..16) |u| {
+            var s: f32 = 0;
+            for (0..16) |x| s += @as(f32, @floatFromInt(src[r * 16 + x])) * dct16_tab[u * 16 + x];
+            tmp[r * 16 + u] = s;
+        }
+    }
+    for (0..16) |u| {
+        for (0..16) |v| {
+            var s: f32 = 0;
+            for (0..16) |r| s += tmp[r * 16 + u] * dct16_tab[v * 16 + r];
+            out[v * 16 + u] = s;
+        }
+    }
+}
+fn idct16s(coef: *const [256]f32, out: *[256]i16, idct_calls: *u64) void {
+    work.tx16 += 1;
     var tmp: [256]f32 = undefined;
     for (0..16) |v| {
         for (0..16) |x| {
@@ -760,9 +868,9 @@ fn idct16(coef: *const [256]f32, dst: []u8, stride: usize, idct_calls: *u64) voi
     for (0..16) |r| {
         for (0..16) |c| {
             var s: f32 = 0;
-            for (0..16) |v| s += tmp[r * 16 + v] * dct16_tab[v * 16 + c];
-            const px: i32 = @intFromFloat(@round(s + 128.0));
-            dst[r * stride + c] = @intCast(std.math.clamp(px, 0, 255));
+            for (0..16) |v| s += tmp[c * 16 + v] * dct16_tab[v * 16 + r];
+            const px: i32 = @intFromFloat(@round(std.math.clamp(s, -1024.0, 1024.0)));
+            out[r * 16 + c] = @intCast(std.math.clamp(px, -510, 510));
         }
     }
     idct_calls.* += 1;
@@ -783,6 +891,24 @@ pub var qscale_override: f32 = 1.0;
 // differently on different CI runners; this counter never does. Reset and
 // read per clip by evalClip (single-threaded per eval process).
 pub var enc_work_px: u64 = 0;
+// v0.10: categorized deterministic encoder work. Each counter is an exact
+// event count; brain/evolve.py turns them into a reference-machine encode
+// time with weights fitted by least squares on measured timings
+// (tools/calibrate_work.py), so fitness gets a time-shaped complexity term
+// that is identical on every runner.
+pub const Work = struct {
+    search_px: u64 = 0, // SAD pixel ops (integer + sub-pel candidates, sb16)
+    interp_px: u64 = 0, // sub-pel interpolation output pixels
+    intra_px: u64 = 0, // intra-mode trial pixels
+    tx8: u64 = 0, // 8x8 forward+inverse transforms (encoder side)
+    tx16: u64 = 0, // 16x16 forward+inverse transforms
+    halfplane_px: u64 = 0, // qpel half-plane build pixels
+    filter_px: u64 = 0, // deblock + CDEF pixels processed
+    ac_bits: u64 = 0, // arithmetic-coder binary decisions
+    bytes: u64 = 0, // byte-path output bytes
+    frame_px: u64 = 0, // frame pixels (fixed per-pixel overhead)
+};
+pub var work: Work = .{};
 
 fn bandQ(qp: f32, scale: f32) f32 {
     return @max(1.0, qp * scale * qscale_override);
@@ -822,6 +948,7 @@ fn levelQ16(g: *const gen.Genome, qp: f32, base_scale: f32, k: usize, rc: gen.Re
 /// both sides by construction.
 fn interpBlock(prev: []const u8, pw: usize, ph: usize, ox: i32, oy: i32, hx: i32, hy: i32, out: *[64]u8) void {
     enc_work_px += 64;
+    work.interp_px += 64;
     const w: i32 = @intCast(pw);
     const h: i32 = @intCast(ph);
     for (0..8) |r| {
@@ -957,6 +1084,7 @@ fn interpBlockQ(prev: []const u8, pw: usize, ph: usize, ox: i32, oy: i32, qx: i3
 /// production reads go through these planes (encoder AND decoder), so the
 /// closed loop cannot desync.
 fn buildHalfPlanes(prev: []const u8, pw: usize, ph: usize, hH: []u8, hV: []u8, hD: []u8) void {
+    work.halfplane_px += pw * ph;
     for (0..ph) |y| {
         for (0..pw) |x| {
             hH[y * pw + x] = @intCast(halfH(prev, pw, ph, @intCast(x), @intCast(y)));
@@ -994,6 +1122,7 @@ inline fn atPlane(p: []const u8, pw: usize, ph: usize, x: i32, y: i32) i32 {
 /// interpBlockQ, byte-identical values (both clamp halves identically).
 fn mcBlockQ(prev: []const u8, hH: []const u8, hV: []const u8, hD: []const u8, pw: usize, ph: usize, ox: i32, oy: i32, qx: i32, qy: i32, out: *[64]u8) void {
     enc_work_px += 64;
+    work.interp_px += 64;
     for (0..8) |r| {
         for (0..8) |c| {
             const x: i32 = ox + @as(i32, @intCast(c));
@@ -1309,6 +1438,7 @@ fn deblockPair(p0: *u8, q0: *u8, p1: u8, q1: u8, alpha: f32, beta: f32) void {
 }
 
 fn deblockPlane(plane: []u8, pw: usize, ph: usize, strength: f32, qp: f32) void {
+    work.filter_px += pw * ph;
     const alpha = strength * (6.0 + qp * 0.8);
     const beta = strength * (3.0 + qp * 0.4);
     var c: usize = 8;
@@ -1359,6 +1489,7 @@ fn cdefConstrain(v: i32, center: i32, th: i32) i32 {
 }
 
 fn cdefPlane(p: []u8, pw: usize, ph: usize, qp: f32, snap: []u8) void {
+    work.filter_px += pw * ph;
     @memcpy(snap[0 .. pw * ph], p[0 .. pw * ph]);
     const qp_i: i32 = @intFromFloat(qp);
     const damp: usize = @intCast(2 + @divTrunc(qp_i, 24)); // tap displacement cap
@@ -1508,6 +1639,31 @@ fn quantizeBlock(ctx: *Ctx, src: []const u8, qp: f32, scale: f32, rc: gen.RegCtx
     for (0..64) |k| {
         const dz = if (k == 0) dz0 * gen.dzDcMul(ctx.g) else dz0;
         lv[k] = quantLevel(coef[ZZ[k]], levelQ(ctx.g, qp, scale, k, rc), dz, dith);
+    }
+}
+
+/// v0.10: signed-residual twin of quantizeBlock (same quantizer funnel).
+fn quantizeBlockRes(ctx: *Ctx, res: *const [64]i16, qp: f32, scale: f32, rc: gen.RegCtx, lv: *[64]i32) void {
+    var coef: [64]f32 = undefined;
+    dct8s(res, &coef);
+    ctx.dct_calls += 1;
+    const dz0 = gen.regDeadzone(ctx.g, rc, gen.deadzone(ctx.g));
+    const dith = gen.dither(ctx.g);
+    for (0..64) |k| {
+        const dz = if (k == 0) dz0 * gen.dzDcMul(ctx.g) else dz0;
+        lv[k] = quantLevel(coef[ZZ[k]], levelQ(ctx.g, qp, scale, k, rc), dz, dith);
+    }
+}
+/// v0.10: signed-residual twin of quantizeBlock16.
+fn quantizeBlock16Res(ctx: *Ctx, res: *const [256]i16, qp: f32, scale: f32, rc: gen.RegCtx, lv: *[256]i32) void {
+    var coef: [256]f32 = undefined;
+    dct16s(res, &coef);
+    ctx.dct_calls += 1;
+    const dz0 = gen.regDeadzone(ctx.g, rc, gen.deadzone(ctx.g));
+    const dith = gen.dither(ctx.g);
+    for (0..256) |k| {
+        const dz = if (k == 0) dz0 * gen.dzDcMul(ctx.g) else dz0;
+        lv[k] = quantLevel(coef[ZZ16[k]], levelQ16(ctx.g, qp, scale, k, rc), dz, dith);
     }
 }
 
@@ -1772,14 +1928,14 @@ fn encodePlaneT(
                 wv.markerSB(0, false);
                 const dc = dcPred16(encp, pwv, sxv, syv);
                 const pred: [256]u8 = @splat(dc);
-                var res: [256]u8 = undefined;
+                var res: [256]i16 = undefined;
                 for (0..256) |k| {
                     const d: i32 = @as(i32, sb_src[k]) - @as(i32, pred[k]);
-                    res[k] = @intCast(std.math.clamp(d + 128, 0, 255));
+                    res[k] = @intCast(std.math.clamp(d, -255, 255));
                 }
                 const rc = gen.RegCtx{ .mv_n = 0, .by_n = by_n_v, .gop = gop_v, .intra = true };
                 var lv: [256]i32 = undefined;
-                quantizeBlock16(cctx, res[0..], qp_v, iq_v, rc, &lv);
+                quantizeBlock16Res(cctx, &res, qp_v, iq_v, rc, &lv);
                 var last: usize = 0;
                 for (0..256) |k| {
                     if (lv[k] != 0) last = k;
@@ -1787,12 +1943,12 @@ fn encodePlaneT(
                 wv.levels16(lv[0..], last);
                 var deq: [256]f32 = undefined;
                 dequantLevels16(cctx, &lv, qp_v, iq_v, rc, &deq);
-                var rec: [256]u8 = undefined;
-                idct16(&deq, rec[0..], 16, &cctx.idct_calls);
+                var rec: [256]i16 = undefined;
+                idct16s(&deq, &rec, &cctx.idct_calls);
                 const dst = encp[syv * pwv + sxv ..];
                 for (0..16) |r2| {
                     for (0..16) |c2| {
-                        const v: i32 = @as(i32, pred[r2 * 16 + c2]) + @as(i32, rec[r2 * 16 + c2]) - 128;
+                        const v: i32 = @as(i32, pred[r2 * 16 + c2]) + @as(i32, rec[r2 * 16 + c2]);
                         dst[r2 * pwv + c2] = @intCast(std.math.clamp(v, 0, 255));
                     }
                 }
@@ -1819,6 +1975,7 @@ fn encodePlaneT(
                         const oy: usize = @intCast(@as(i32, @intCast(syv)) + dy);
                         var acc: u64 = 0;
                         enc_work_px += if (fast) 64 else 256;
+                        work.search_px += if (fast) 64 else 256;
                         if (fast) {
                             var fr: usize = 0;
                             while (fr < 16) : (fr += 2) {
@@ -1868,13 +2025,13 @@ fn encodePlaneT(
                     while (r2 < 16) : (r2 += 1) {
                         @memcpy(pred[r2 * 16 ..][0..16], prevp[@as(usize, @intCast(oy_i + @as(i32, @intCast(r2)))) * pwv + @as(usize, @intCast(ox_i)) ..][0..16]);
                     }
-                    var res: [256]u8 = undefined;
+                    var res: [256]i16 = undefined;
                     for (0..256) |k| {
                         const d: i32 = @as(i32, sb_src[k]) - @as(i32, pred[k]);
-                        res[k] = @intCast(std.math.clamp(d + 128, 0, 255));
+                        res[k] = @intCast(std.math.clamp(d, -255, 255));
                     }
                     var lv: [256]i32 = undefined;
-                    quantizeBlock16(cctx, res[0..], qp_v, pq_v, rc, &lv);
+                    quantizeBlock16Res(cctx, &res, qp_v, pq_v, rc, &lv);
                     var last: usize = 0;
                     for (0..256) |k| {
                         if (lv[k] != 0) last = k;
@@ -1882,12 +2039,12 @@ fn encodePlaneT(
                     wv.levels16(lv[0..], last);
                     var deq: [256]f32 = undefined;
                     dequantLevels16(cctx, &lv, qp_v, pq_v, rc, &deq);
-                    var rec: [256]u8 = undefined;
-                    idct16(&deq, rec[0..], 16, &cctx.idct_calls);
+                    var rec: [256]i16 = undefined;
+                    idct16s(&deq, &rec, &cctx.idct_calls);
                     const dst = encp[syv * pwv + sxv ..];
                     for (0..16) |r3| {
                         for (0..16) |c3| {
-                            const v: i32 = @as(i32, pred[r3 * 16 + c3]) + @as(i32, rec[r3 * 16 + c3]) - 128;
+                            const v: i32 = @as(i32, pred[r3 * 16 + c3]) + @as(i32, rec[r3 * 16 + c3]);
                             dst[r3 * pwv + c3] = @intCast(std.math.clamp(v, 0, 255));
                         }
                     }
@@ -2014,12 +2171,15 @@ fn encodePlaneT(
                     for (modes, 0..) |m, mi| {
                         intraPredict(m, enc, pw, ph, sx, sy, &trial, cfl_luma, cfl_lpw);
                         enc_work_px += 128; // predict + error over 64 px
+                        work.intra_px += 64;
                         var err: u64 = 0;
                         for (0..64) |k| {
                             const s: i32 = @as(i32, ctx.block_src[k]);
                             const p: i32 = @as(i32, trial[k]);
-                            const dcl: i32 = std.math.clamp(s - p, -128, 127);
-                            err += @abs(p + dcl - s);
+                            // v0.10: residual SAD. The old metric counted only the
+                            // u8-offset saturation loss, which is 0 for every mode
+                            // unless clipping occurred — so mode 0 always "won".
+                            err += @abs(s - p);
                         }
                         if (err < best_err) {
                             best_err = err;
@@ -2035,12 +2195,12 @@ fn encodePlaneT(
                         mmap_n += 1;
                     }
                     // residual = src - pred, offset by 128 for DCT
-                    var res: [64]u8 = undefined;
+                    var res: [64]i16 = undefined;
                     for (0..64) |k| {
                         const d: i32 = @as(i32, ctx.block_src[k]) - @as(i32, pred[k]);
-                        res[k] = @intCast(std.math.clamp(d + 128, 0, 255));
+                        res[k] = @intCast(std.math.clamp(d, -255, 255));
                     }
-                    quantizeBlock(ctx, res[0..64], qp, iq_scale, rc, &lv);
+                    quantizeBlockRes(ctx, &res, qp, iq_scale, rc, &lv);
                     var last: usize = 0;
                     for (0..64) |k| {
                         if (lv[k] != 0) last = k;
@@ -2048,12 +2208,12 @@ fn encodePlaneT(
                     w.levels(lv[0..], last);
                     var deq: [64]f32 = undefined;
                     dequantLevels(ctx, &lv, qp, iq_scale, rc, &deq);
-                    var rec: [64]u8 = undefined;
-                    idct8(&deq, rec[0..64], 8, &ctx.idct_calls);
+                    var rec: [64]i16 = undefined;
+                    idct8s(&deq, &rec, &ctx.idct_calls);
                     const dst = enc[sy * pw + sx ..];
                     for (0..8) |rr2| {
                         for (0..8) |cc2| {
-                            const v: i32 = @as(i32, pred[rr2 * 8 + cc2]) + @as(i32, rec[rr2 * 8 + cc2]) - 128;
+                            const v: i32 = @as(i32, pred[rr2 * 8 + cc2]) + @as(i32, rec[rr2 * 8 + cc2]);
                             dst[rr2 * pw + cc2] = @intCast(std.math.clamp(v, 0, 255));
                         }
                     }
@@ -2195,13 +2355,13 @@ fn encodePlaneT(
                         }
                     }
                     // residual = src - pred, offset by 128 for DCT
-                    var res: [64]u8 = undefined;
+                    var res: [64]i16 = undefined;
                     for (0..64) |k| {
                         const d: i32 = @as(i32, ctx.block_src[k]) - @as(i32, pred[k]);
-                        res[k] = @intCast(std.math.clamp(d + 128, 0, 255));
+                        res[k] = @intCast(std.math.clamp(d, -255, 255));
                     }
                     var lv: [64]i32 = undefined;
-                    quantizeBlock(ctx, res[0..64], qp, pq_scale, rc, &lv);
+                    quantizeBlockRes(ctx, &res, qp, pq_scale, rc, &lv);
                     var last: usize = 0;
                     for (0..64) |k| {
                         if (lv[k] != 0) last = k;
@@ -2210,12 +2370,12 @@ fn encodePlaneT(
                     // reconstruct: pred + idct(dequant(residual))
                     var deq: [64]f32 = undefined;
                     dequantLevels(ctx, &lv, qp, pq_scale, rc, &deq);
-                    var rec: [64]u8 = undefined;
-                    idct8(&deq, rec[0..64], 8, &ctx.idct_calls);
+                    var rec: [64]i16 = undefined;
+                    idct8s(&deq, &rec, &ctx.idct_calls);
                     const dst = enc[sy * pw + sx ..];
                     for (0..8) |rr| {
                         for (0..8) |cc| {
-                            const v: i32 = @as(i32, pred[rr * 8 + cc]) + @as(i32, rec[rr * 8 + cc]) - 128;
+                            const v: i32 = @as(i32, pred[rr * 8 + cc]) + @as(i32, rec[rr * 8 + cc]);
                             dst[rr * pw + cc] = @intCast(std.math.clamp(v, 0, 255));
                         }
                     }
@@ -2290,7 +2450,18 @@ fn encodePlaneT(
     // ---- plane framing: [mode map (deterministic length)][block data] ----
     if (mwidth > 0) {
         const map_len = (nbx * nby * @as(usize, mwidth) + 7) / 8;
-        for (mmap[0..map_len]) |b| ctx.bw.put(b); // zero-padded tail included
+        // v0.10 fix: flush the partial last byte (its mode bits used to be
+        // dropped whenever the coded-mode count was not a multiple of 8/mwidth
+        // — routine once unified superblocks skip mode bits) and zero the
+        // rest: bytes left over from a rolled-back sb trial are not padding.
+        if (mbn > 0) {
+            const pad: u5 = 8 - mbn;
+            mmap[mmap_n] = @intCast((mbacc << pad) & 0xFF);
+            mmap_n += 1;
+            mbn = 0;
+        }
+        if (mmap_n < map_len) @memset(mmap[mmap_n..map_len], 0);
+        for (mmap[0..map_len]) |b| ctx.bw.put(b);
     }
     w.finish();
     for (ctx.scratch[0..w.written()]) |b| ctx.bw.put(b);
@@ -2298,6 +2469,7 @@ fn encodePlaneT(
 
 fn sadBlock(a: *const [64]u8, b: []const u8, stride: usize, fast: bool) u64 {
     enc_work_px += if (fast) 16 else 64;
+    work.search_px += if (fast) 16 else 64;
     var acc: u64 = 0;
     if (fast) {
         var r: usize = 0;
@@ -2448,12 +2620,12 @@ fn decodePlaneT(
                         const rc = gen.RegCtx{ .mv_n = 0, .by_n = by_n_v, .gop = ctx.cur_gop, .intra = true };
                         var coef: [256]f32 = @splat(0);
                         try r.levels16(g, qp, iq_scale, rc, &coef);
-                        var rec: [256]u8 = undefined;
-                        idct16(&coef, rec[0..], 16, &ctx.idct_calls);
+                        var rec: [256]i16 = undefined;
+                        idct16s(&coef, &rec, &ctx.idct_calls);
                         const dst = cur[sy * pw + sx ..];
                         for (0..16) |rr| {
                             for (0..16) |cc| {
-                                const v: i32 = @as(i32, pred[rr * 16 + cc]) + @as(i32, rec[rr * 16 + cc]) - 128;
+                                const v: i32 = @as(i32, pred[rr * 16 + cc]) + @as(i32, rec[rr * 16 + cc]);
                                 dst[rr * pw + cc] = @intCast(std.math.clamp(v, 0, 255));
                             }
                         }
@@ -2484,12 +2656,12 @@ fn decodePlaneT(
                             }
                             var coef: [256]f32 = @splat(0);
                             try r.levels16(g, qp, pq_scale, rc, &coef);
-                            var rec: [256]u8 = undefined;
-                            idct16(&coef, rec[0..], 16, &ctx.idct_calls);
+                            var rec: [256]i16 = undefined;
+                            idct16s(&coef, &rec, &ctx.idct_calls);
                             const dst = cur[sy * pw + sx ..];
                             for (0..16) |rr| {
                                 for (0..16) |cc| {
-                                    const v: i32 = @as(i32, pred[rr * 16 + cc]) + @as(i32, rec[rr * 16 + cc]) - 128;
+                                    const v: i32 = @as(i32, pred[rr * 16 + cc]) + @as(i32, rec[rr * 16 + cc]);
                                     dst[rr * pw + cc] = @intCast(std.math.clamp(v, 0, 255));
                                 }
                             }
@@ -2533,12 +2705,12 @@ fn decodePlaneT(
                     intraPredict(mode, cur, pw, ph, sx, sy, &pred, cfl_luma, cfl_lpw);
                     var coef: [64]f32 = @splat(0);
                     try r.levels(g, qp, iq_scale, rc, &coef);
-                    var rec: [64]u8 = undefined;
-                    idct8(&coef, rec[0..64], 8, &ctx.idct_calls);
+                    var rec: [64]i16 = undefined;
+                    idct8s(&coef, &rec, &ctx.idct_calls);
                     const dst = cur[sy * pw + sx ..];
                     for (0..8) |rr| {
                         for (0..8) |cc| {
-                            const v: i32 = @as(i32, pred[rr * 8 + cc]) + @as(i32, rec[rr * 8 + cc]) - 128;
+                            const v: i32 = @as(i32, pred[rr * 8 + cc]) + @as(i32, rec[rr * 8 + cc]);
                             dst[rr * pw + cc] = @intCast(std.math.clamp(v, 0, 255));
                         }
                     }
@@ -2578,12 +2750,12 @@ fn decodePlaneT(
                     }
                     var coef: [64]f32 = @splat(0);
                     try r.levels(g, qp, pq_scale, rc, &coef);
-                    var rec: [64]u8 = undefined;
-                    idct8(&coef, rec[0..64], 8, &ctx.idct_calls);
+                    var rec: [64]i16 = undefined;
+                    idct8s(&coef, &rec, &ctx.idct_calls);
                     const dst = cur[sy * pw + sx ..];
                     for (0..8) |rr| {
                         for (0..8) |cc| {
-                            const v: i32 = @as(i32, pred[rr * 8 + cc]) + @as(i32, rec[rr * 8 + cc]) - 128;
+                            const v: i32 = @as(i32, pred[rr * 8 + cc]) + @as(i32, rec[rr * 8 + cc]);
                             dst[rr * pw + cc] = @intCast(std.math.clamp(v, 0, 255));
                         }
                     }
@@ -2649,6 +2821,8 @@ pub fn evalClip(
     };
 
     enc_work_px = 0;
+    work = .{};
+    work.frame_px = @as(u64, clip.frames) * (clip.ysz + 2 * clip.csz);
     const t0 = std.Io.Clock.now(.awake, io);
     for (0..clip.frames) |fi| {
         const fb_start = ctx.bw.n;
@@ -2659,6 +2833,7 @@ pub fn evalClip(
     // encoder work: search/interp/trial pixel ops + 64 per transform call;
     // the decode below does not count
     const enc_work = enc_work_px + (ctx.dct_calls + ctx.idct_calls) * 64;
+    const enc_counts = work;
     const enc_ns: i96 = t1.nanoseconds - t0.nanoseconds;
     const bitstream = bitbuf[0..ctx.bw.n];
 
@@ -2730,6 +2905,7 @@ pub fn evalClip(
         .enc_ms = @as(f32, @floatFromInt(enc_ns)) / 1e6,
         .enc_mops = @as(f32, @floatFromInt(ctx.dct_calls + ctx.idct_calls)) * 64.0 / 1e6,
         .enc_work_mops = @as(f32, @floatFromInt(enc_work)) / 1e6,
+        .work = enc_counts,
         .dec_mops = @as(f32, @floatFromInt(ctx.idct_calls)) * 64.0 / 1e6,
     };
 }
@@ -2762,7 +2938,26 @@ pub fn debugRoundtrip(alloc: std.mem.Allocator, clip: *const yuv.Clip, g: *const
     @memset(p1V, 128);
     @memset(p2V, 128);
 
+    // v0.10 fix: the decoder gets its OWN planes and the encoder its own
+    // recon store. Before, the decoder decoded into the encoder's p1/p2
+    // buffers and the check compared the encoder recon with ITSELF (and
+    // decU/decV aliased decY), so max_delta was 0 by construction: no
+    // encoder/decoder pixel mismatch could ever be reported.
     const decY = try a.alloc(u8, @as(usize, clip.frames) * clip.ysz);
+    const decU = try a.alloc(u8, @as(usize, clip.frames) * clip.csz);
+    const decV = try a.alloc(u8, @as(usize, clip.frames) * clip.csz);
+    const d1Y = try a.alloc(u8, clip.ysz);
+    const d2Y = try a.alloc(u8, clip.ysz);
+    const d1U = try a.alloc(u8, clip.csz);
+    const d2U = try a.alloc(u8, clip.csz);
+    const d1V = try a.alloc(u8, clip.csz);
+    const d2V = try a.alloc(u8, clip.csz);
+    @memset(d1Y, 128);
+    @memset(d2Y, 128);
+    @memset(d1U, 128);
+    @memset(d2U, 128);
+    @memset(d1V, 128);
+    @memset(d2V, 128);
     const bitbuf = try a.alloc(u8, 8 * 1024 * 1024);
 
     var ctx = Ctx{
@@ -2777,8 +2972,8 @@ pub fn debugRoundtrip(alloc: std.mem.Allocator, clip: *const yuv.Clip, g: *const
         .prevU = p2U,
         .prevV = p2V,
         .decY = decY,
-        .decU = decY,
-        .decV = decY,
+        .decU = decU,
+        .decV = decV,
         .bw = .{ .buf = bitbuf },
         .br = .{ .buf = "" },
         .scratch = try a.alloc(u8, 1 << 20),
@@ -2788,12 +2983,12 @@ pub fn debugRoundtrip(alloc: std.mem.Allocator, clip: *const yuv.Clip, g: *const
         .mcD = try a.alloc(u8, clip.ysz),
     };
 
-    var cy = p1Y;
-    var cu = p1U;
-    var cv = p1V;
-    var py = p2Y;
-    var pu = p2U;
-    var pv = p2V;
+    var cy = d1Y;
+    var cu = d1U;
+    var cv = d1V;
+    var py = d2Y;
+    var pu = d2U;
+    var pv = d2V;
 
     for (0..clip.frames) |fi| {
         const fb_start = ctx.bw.n;
@@ -3441,3 +3636,83 @@ test "TEMP v0.8 P-frame path repro" {
     }
 }
 
+// v0.10: the transform pair must be the identity (up to rounding) on an
+// ASYMMETRIC block. The pre-v0.10 idct transposed every block; a symmetric
+// test pattern can never catch that.
+test "v0.10 dct8/idct8 and dct16/idct16 round-trip without transposition" {
+    initDct();
+    var src8: [64]u8 = undefined;
+    for (0..64) |i| src8[i] = @intCast((i * 37 + (i / 8) * 11 + (i % 8) * (i % 8) * 3) % 256);
+    src8[1] = 250; // (row 0, col 1) bright, (row 1, col 0) dark
+    src8[8] = 5;
+    var c8: [64]f32 = undefined;
+    dct8(src8[0..], &c8);
+    var out8: [64]u8 = undefined;
+    var calls: u64 = 0;
+    idct8(&c8, out8[0..], 8, &calls);
+    for (0..64) |i| {
+        const d: i32 = @as(i32, out8[i]) - @as(i32, src8[i]);
+        try std.testing.expect(@abs(d) <= 1);
+    }
+    var src16: [256]u8 = undefined;
+    for (0..256) |i| src16[i] = @intCast((i * 53 + (i / 16) * 7 + (i % 16) * (i % 16)) % 256);
+    src16[1] = 250;
+    src16[16] = 5;
+    var c16: [256]f32 = undefined;
+    dct16(src16[0..], &c16);
+    var out16: [256]u8 = undefined;
+    idct16(&c16, out16[0..], 16, &calls);
+    for (0..256) |i| {
+        const d: i32 = @as(i32, out16[i]) - @as(i32, src16[i]);
+        try std.testing.expect(@abs(d) <= 1);
+    }
+}
+
+// v0.10: zigzag varints must round-trip negative values exactly.
+test "v0.10 svarint round-trips negative values" {
+    var buf: [256]u8 = undefined;
+    var bw = BW{ .buf = &buf };
+    const vals = [_]i64{ 0, 1, -1, 2, -2, 63, -64, 64, -65, 379, -379, 100000, -100000 };
+    for (vals) |v| bw.putSvarint(v);
+    var br = BR{ .buf = buf[0..bw.n] };
+    for (vals) |v| try std.testing.expectEqual(v, try br.getSvarint());
+}
+
+// v0.10: the decoder must reproduce the encoder's recon EXACTLY on real-ish
+// content with sharp edges and motion, on BOTH entropy paths. (Before
+// v0.10, debugRoundtrip compared the encoder recon with itself, so this
+// property was never actually checked.)
+test "v0.10 decoder matches encoder recon bit-exactly" {
+    const alloc = std.testing.allocator;
+    var clip = try staticBallClip(alloc, 64, 48, 6);
+    defer alloc.free(clip.y);
+    defer alloc.free(clip.u);
+    defer alloc.free(clip.v);
+    // sharp text-like strokes on top of the ball clip
+    for (0..clip.frames) |fi| {
+        const fy = clip.y[fi * clip.ysz ..][0..clip.ysz];
+        for (0..48) |r| {
+            for (0..64) |c| {
+                if ((r + fi) % 7 < 2 and (c * 3 + r) % 11 < 4) fy[r * 64 + c] = 235;
+            }
+        }
+    }
+    const variants = [_]gen.Genome{
+        genomeWithV8(41, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), // byte path, legacy intra
+        genomeWithV8(42, 0.9, 0.6, 0.0, 0.9, 0.9, 0.9, 0.0), // byte path, all tools
+        genomeWithV8(43, 0.9, 0.6, 0.9, 0.9, 0.9, 0.9, 0.0), // AC path, all tools
+        genomeWithV8(44, 0.9, 0.6, 0.9, 0.9, 0.9, 0.9, 1.0), // AC + sb16
+        genomeWithV8(45, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.9), // byte + sb16
+    };
+    for (&variants) |*g0| {
+        var g = g0.*;
+        g.g[0] = 0.2; // keyint ~10: real P-frame chains
+        var reports = std.ArrayList(DebugReport).empty;
+        defer reports.deinit(alloc);
+        try debugRoundtrip(alloc, &clip, &g, .{}, &reports, alloc);
+        for (reports.items) |r| {
+            if (r.max_delta != 0) std.debug.print("variant {d} frame {d}: first_bad {d} maxd {d}\n", .{ g.id, r.frame, r.first_bad_block, r.max_delta });
+            try std.testing.expectEqual(@as(u32, 0), r.max_delta);
+        }
+    }
+}

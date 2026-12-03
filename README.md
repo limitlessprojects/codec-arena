@@ -122,24 +122,48 @@ in `LESSONS.md`, every milestone is logged in `state/lifetime_evals.json`.
   reproduce under the current corpus + codec; re-measured it scores
   **25.00 dB / 9.87 MS-SSIM dB @ 0.2088 bpp** (archived original:
   `halloffame/champion_legacy.json`).
-- Where we really are: x264's lowest-rate point on this corpus (qp51,
-  25.74 dB / 10.36 MS-SSIM dB @ 0.0877 bpp) is better than the champion on
-  both metrics with **~58% fewer bits**; SVT-AV1 / libaom reach higher
-  quality with ~85% fewer bits. That is the mountain.
-- The champion's RD curve is nearly flat (0.104 → 0.281 bpp buys only
-  23.8 → 24.9 dB; `halloffame/champion_rd.json`): this codec + genome
-  cannot turn bits into quality, while x264 climbs to 45 dB. Finding that
-  ceiling matters more than any amount of extra search.
-- Anchor fairness: real codecs are now billed for raw elementary-stream
-  bytes (no .mkv container), measured with the same PSNR **and** MS-SSIM
+- **v0.10 (same day): the quality ceiling was five codec bugs, not physics.**
+  1. `idct8`/`idct16` wrote pixel (c, r) into (r, c): every block was
+     reconstructed **transposed** (fine for symmetric blocks, wrong for text,
+     edges, texture — at any bitrate);
+  2. residuals lived in a u8 with a +128 offset, so prediction errors beyond
+     ±127 were clipped before coding (235 against a 45 prediction came back
+     as 172); residuals are now signed end to end, and intra-mode choice
+     uses residual SAD (the old metric only saw clipping, so mode 0 always
+     won);
+  3. the byte-path zigzag varint decoded every negative value one step
+     toward zero — the decoder drifted from the encoder from the first block;
+  4. the 16x16 DCT used the 8-point scale, doubling every big-TX residual;
+  5. the intra mode map dropped its last partial byte.
+  Bugs 3–5 were invisible because `debugRoundtrip` decoded into the
+  encoder's own buffers and compared the encoder recon **with itself**.
+  It now uses separate decoder planes; a bit-exact encoder/decoder test runs
+  on both entropy paths. Same champion genome, before → after:
+  25.0 → **32.3 dB** (9.9 → 16.5 MS-SSIM dB) at ~0.18–0.21 bpp, and its RD
+  curve now climbs (28.9 dB @ 0.095 → 33.2 dB @ 0.231 bpp).
+- **The anchors were scrambled too.** Corpus files are global-planar (all Y,
+  then U, then V); `anchor.py` fed them to ffmpeg as frame-interleaved
+  rawvideo, so from frame 1 on every real codec encoded garbage frames and
+  looked far worse than it is. Fixed (planar ↔ interleaved conversion).
+- Where we really are (v0.10, honest on both sides): on the synthetic corpus
+  x264 (medium) needs **~5× fewer bits** than the champion at equal quality
+  (BD-rate +413% PSNR / +440% MS-SSIM); x265 ~10×; AV1's whole curve sits
+  above the champion's best quality. On real camera video (Xiph foreman /
+  akiyo / mobile, `benchmarks/baseline_real.json`): x264 ~8–9×, AV1 ~13–18×.
+  The arena can now *measure* progress; evolution has never searched this
+  fixed codec yet.
+- Anchor fairness: real codecs are billed for raw elementary-stream bytes
+  (no .mkv container), measured with the same PSNR **and** MS-SSIM
   instrument as the bots, with rate points extended low enough that BD-rate
   curves overlap the bots' range.
-- Encode time is wall-clock (machine-dependent) and enters fitness via
-  `nu_enc`; the same genome scores differently on a busy or slower runner.
-  v0.9 adds a deterministic `enc_work_mops` column (search, subpel, intra
-  trials, transforms) as a report; it does not yet count deblock/CDEF/entropy
-  work (which dominate for some genomes), so it is NOT in fitness yet. Open
-  item: complete the count, then swap it in for wall-clock.
+- Encode cost in fitness is now **deterministic**: the oracle emits exact
+  per-category work counts (motion search, sub-pel interpolation, intra
+  trials, 8x8/16x16 transforms, half-planes, deblock/CDEF pixels,
+  arithmetic-coder decisions, bytes, frame pixels); `tools/calibrate_work.py`
+  fits NNLS weights to measured encode time (R² 0.98, median error 5%) and
+  rescales them to a GitHub runner. Fitness charges `nu_enc` on that
+  estimate (`enc_est_ms10`), identical on every machine; wall-clock stays
+  as a reported column only.
 - Known codec realism: at integer quantization levels, float DCT coefficients
   round — so even "identity" quantization drifts across P-frames. Real codecs
   fight the same physics with in-loop filters and RD-optimized decisions. Our
@@ -166,6 +190,10 @@ in `LESSONS.md`, every milestone is logged in `state/lifetime_evals.json`.
   raw bitstreams, BD-rate that renders), surrogate refit on the live
   fitness with a holdout gate, standing screens-on/off ablation (2 control
   shards per run), report-only real-video check (Xiph derf clips).
+- **v0.10** — quality ceiling removed (transposed IDCT, clipped
+  residuals, svarint negatives, 16x16 DCT scale, mode-map tail), honest
+  encoder/decoder roundtrip test, de-scrambled anchors, deterministic
+  encode-cost model in fitness, real-video clips sha256-pinned.
 - **v1.0 (90d)** — 10^7 oracle evaluations, published RD curves + landscape
   maps (fitness vs genes, from a trillion-candidate search), first
   transferable finding filed upstream (SVT-AV1 / x264 issue or PR).

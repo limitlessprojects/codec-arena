@@ -172,7 +172,7 @@ def main():
                 q = m.get("psnr", 0)
                 lam = cfg["lambda"]
             score = q - lam * m.get("bpp", 99)
-            enc = m.get("enc_ms10")
+            enc = m.get("enc_est_ms10", m.get("enc_ms10"))  # v0.10 deterministic first
             dec = m.get("dec_mops")
             if enc is not None:
                 score -= cfg["nu_enc"] * max(0.0, enc / 10.0 - cfg["enc_free_s"])

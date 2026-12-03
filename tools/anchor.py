@@ -80,6 +80,32 @@ def psnr_via_arena(zig, a, b, w, h, frames):
     return y, u, v, ms
 
 
+def planar_to_interleaved(src, dst, w, h, frames):
+    ys, cs = w * h, w * h // 4
+    d = open(src, "rb").read()
+    Y, U, V = d[:frames * ys], d[frames * ys:frames * (ys + cs)], d[frames * (ys + cs):frames * (ys + 2 * cs)]
+    with open(dst, "wb") as f:
+        for i in range(frames):
+            f.write(Y[i * ys:(i + 1) * ys])
+            f.write(U[i * cs:(i + 1) * cs])
+            f.write(V[i * cs:(i + 1) * cs])
+
+
+def interleaved_to_planar(src, dst, w, h, frames):
+    ys, cs = w * h, w * h // 4
+    fs = ys + 2 * cs
+    d = open(src, "rb").read()
+    if len(d) < frames * fs:
+        raise RuntimeError(f"decoded {len(d)} bytes < {frames * fs}")
+    with open(dst, "wb") as f:
+        for i in range(frames):
+            f.write(d[i * fs:i * fs + ys])
+        for i in range(frames):
+            f.write(d[i * fs + ys:i * fs + ys + cs])
+        for i in range(frames):
+            f.write(d[i * fs + ys + cs:(i + 1) * fs])
+
+
 def msssim_db(m):
     """Same dB mapping as brain/evolve.py msssim_db / src/main.zig eval."""
     m = min(max(m, 1e-6), 1.0 - 1e-9)
@@ -125,10 +151,17 @@ def main():
                     fmt, ext = RAW_FORMAT[codec]
                     enc = os.path.join(td, f"out.{ext}")
                     dec = os.path.join(td, "dec.yuv")
+                    # v0.10: corpus files are GLOBAL-planar (all Y, all U, all
+                    # V — yuv.zig loadClip); ffmpeg rawvideo is per-frame
+                    # interleaved. Feeding the file as-is made every real
+                    # codec encode scrambled frames (from frame 1 on, "Y" was
+                    # chroma mixed with other frames' luma).
+                    src_il = os.path.join(td, "src_il.yuv")
+                    planar_to_interleaved(src, src_il, w, h, frames)
                     r = subprocess.run(
                         ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                          "-f", "rawvideo", "-pix_fmt", "yuv420p",
-                         "-s", f"{w}x{h}", "-r", str(fps), "-i", src]
+                         "-s", f"{w}x{h}", "-r", str(fps), "-i", src_il]
                         + ffmpeg_args(codec, rc) + ["-f", fmt, enc],
                         capture_output=True)
                     if r.returncode != 0:
@@ -142,7 +175,9 @@ def main():
                     if r2.returncode != 0:
                         ok = False
                         break
-                    y, u, v, ms = psnr_via_arena(args.zig, src, dec, w, h, frames)
+                    dec_pl = os.path.join(td, "dec_planar.yuv")
+                    interleaved_to_planar(dec, dec_pl, w, h, frames)
+                    y, u, v, ms = psnr_via_arena(args.zig, src, dec_pl, w, h, frames)
                     acc_psnr += y
                     if ms is not None:
                         # per-clip dB THEN mean — the oracle's aggregation

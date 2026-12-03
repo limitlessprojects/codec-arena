@@ -107,7 +107,13 @@ def main():
             if cached:
                 os.makedirs(args.cache, exist_ok=True)
                 open(cached, "wb").write(data)
-        clip = b"".join(crop(f) for f in parse_y4m_frames(data, FRAMES))
+        # v0.10: write GLOBAL-planar (all Y, all U, all V), the layout
+        # yuv.zig loadClip and tools/gen_corpus.py use. v0.9 wrote per-frame
+        # interleaved bytes, which the arena would have read as scrambled.
+        frames = [crop(f) for f in parse_y4m_frames(data, FRAMES)]
+        ys, cs = W * H, W * H // 4
+        clip = (b"".join(f[:ys] for f in frames) + b"".join(f[ys:ys + cs] for f in frames)
+                + b"".join(f[ys + cs:] for f in frames))
         digest = hashlib.sha256(clip).hexdigest()
         if args.pin:
             pins[name] = digest

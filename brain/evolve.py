@@ -101,6 +101,14 @@ def load_pop(path):
     return pop
 
 
+_WORK_MODEL = None
+
+
+def set_work_model(cfg):
+    global _WORK_MODEL
+    _WORK_MODEL = cfg.get("work_model")
+
+
 def genome_line(g):
     return f"{g['id']} {g['gen']} {g['pa']} {g['pb']} {g['tribe']} " + " ".join(
         f"{x:.4f}" for x in g["g"])
@@ -148,6 +156,12 @@ def run_eval(zig_bin, corpus, pop, out_csv, fast=True, qscale=None, clip_list=No
             # wall-clock term in fitness until it does.
             if len(t) >= 10:
                 r["enc_work_mops"] = float(t[9])
+            # v0.10: categorized deterministic work counts -> reference-machine
+            # encode time (brain/config.json work_model, tools/calibrate_work.py).
+            # This, not wall-clock, is what fitness charges for encoder cost.
+            if len(t) >= 20 and _WORK_MODEL:
+                wts = _WORK_MODEL["weights_ms10"]
+                r["enc_est_ms10"] = round(sum(w * float(c) for w, c in zip(wts, t[10:20])), 1)
             res[int(t[0])] = r
     os.remove(out_csv + ".pop")
     return res
@@ -208,7 +222,10 @@ def fitness(g, r, cfg):
     lam = cfg.get("msssim_lambda", cfg["lambda"]) if perceptual else cfg["lambda"]
     score = q - lam * r["bpp"]
     score -= cfg["mu_dec"] * max(0.0, r["dec_mops"] - cfg["dec_free"])
-    score -= cfg["nu_enc"] * max(0.0, r["enc_ms10"] / 10.0 - cfg["enc_free_s"])
+    # v0.10: deterministic reference-machine estimate when available; the
+    # wall-clock column is kept only as a fallback for rows from old binaries.
+    enc = r.get("enc_est_ms10", r["enc_ms10"])
+    score -= cfg["nu_enc"] * max(0.0, enc / 10.0 - cfg["enc_free_s"])
     return score
 
 
@@ -323,6 +340,7 @@ def main():
     os.makedirs(args.out_dir, exist_ok=True)
     with open(args.config) as f:
         cfg = json.load(f)
+    set_work_model(cfg)
     rng = random.Random(args.seed * 1000003 + args.shard)
 
     # ---- v0.7 corpus rotation setup -------------------------------------
