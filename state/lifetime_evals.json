@@ -1,11 +1,12 @@
 {
- "lifetime_evals": 9991300,
- "runs": 67,
+ "lifetime_evals": 10141300,
+ "runs": 68,
  "milestones": {
   "1e5": "run 2",
-  "1e6": "run 7"
+  "1e6": "run 7",
+  "1e7": "run 68"
  },
- "search_evals": 93704009991300,
+ "search_evals": 95039610141300,
  "search_milestones": {
   "1e6": "run 4",
   "1e9": "run 4",

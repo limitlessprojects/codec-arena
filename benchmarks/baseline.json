@@ -1,205 +1,204 @@
 {
- "target_psnr": 34.18,
- "target_bpp": 0.0374,
+ "target_psnr": 32.73,
+ "target_bpp": 0.1805,
  "protocol": "v0.9: raw elementary streams, Y-PSNR + MS-SSIM via arena psnr",
  "codecs": {
   "x264": [
    {
     "rc": "-qp 24",
-    "psnr": 46.51,
-    "bpp": 0.3532,
-    "msssim": 0.9983,
-    "msssim_db": 30.2211,
-    "psnr_u": 46.59,
-    "psnr_v": 46.53
+    "psnr": 45.49,
+    "bpp": 0.7975,
+    "msssim": 0.99801,
+    "msssim_db": 28.9444,
+    "psnr_u": 45.46,
+    "psnr_v": 44.92
    },
    {
     "rc": "-qp 32",
-    "psnr": 40.41,
-    "bpp": 0.1435,
-    "msssim": 0.99008,
-    "msssim_db": 23.8414,
-    "psnr_u": 42.4,
-    "psnr_v": 42.05
+    "psnr": 38.9,
+    "bpp": 0.4143,
+    "msssim": 0.99016,
+    "msssim_db": 22.3402,
+    "psnr_u": 39.5,
+    "psnr_v": 39.53
    },
    {
     "rc": "-qp 40",
-    "psnr": 34.18,
-    "bpp": 0.0374,
-    "msssim": 0.96638,
-    "msssim_db": 18.2335,
-    "psnr_u": 38.54,
-    "psnr_v": 38.46
+    "psnr": 32.73,
+    "bpp": 0.1805,
+    "msssim": 0.96139,
+    "msssim_db": 16.7266,
+    "psnr_u": 35.23,
+    "psnr_v": 35.37
    },
    {
     "rc": "-qp 44",
-    "psnr": 31.05,
-    "bpp": 0.0279,
-    "msssim": 0.95355,
-    "msssim_db": 15.448,
-    "psnr_u": 37.25,
-    "psnr_v": 37.21
+    "psnr": 30.3,
+    "bpp": 0.1397,
+    "msssim": 0.94707,
+    "msssim_db": 14.5811,
+    "psnr_u": 33.71,
+    "psnr_v": 33.72
    },
    {
     "rc": "-qp 48",
-    "psnr": 28.45,
-    "bpp": 0.0207,
-    "msssim": 0.92949,
-    "msssim_db": 12.9556,
-    "psnr_u": 36.39,
-    "psnr_v": 36.22
+    "psnr": 27.78,
+    "bpp": 0.1112,
+    "msssim": 0.9236,
+    "msssim_db": 12.2034,
+    "psnr_u": 32.56,
+    "psnr_v": 32.25
    },
    {
     "rc": "-qp 51",
-    "psnr": 26.34,
-    "bpp": 0.0179,
-    "msssim": 0.8922,
-    "msssim_db": 10.771,
-    "psnr_u": 35.46,
-    "psnr_v": 35.41
+    "psnr": 25.74,
+    "bpp": 0.0875,
+    "msssim": 0.89177,
+    "msssim_db": 10.3579,
+    "psnr_u": 31.57,
+    "psnr_v": 31.4
    }
   ],
   "x265": [
    {
     "rc": "-qp 28",
-    "psnr": 43.96,
-    "bpp": 0.1633,
-    "msssim": 0.99457,
-    "msssim_db": 27.674,
-    "psnr_u": 45.42,
-    "psnr_v": 44.83
+    "psnr": 41.12,
+    "bpp": 0.4168,
+    "msssim": 0.99313,
+    "msssim_db": 24.7057,
+    "psnr_u": 41.99,
+    "psnr_v": 41.88
    },
    {
     "rc": "-qp 35",
-    "psnr": 38.16,
-    "bpp": 0.0511,
-    "msssim": 0.98002,
-    "msssim_db": 22.7964,
-    "psnr_u": 41.01,
-    "psnr_v": 41.03
+    "psnr": 36.14,
+    "bpp": 0.2122,
+    "msssim": 0.97736,
+    "msssim_db": 20.0004,
+    "psnr_u": 38.1,
+    "psnr_v": 37.81
    },
    {
     "rc": "-qp 42",
-    "psnr": 33.61,
-    "bpp": 0.0179,
-    "msssim": 0.96659,
-    "msssim_db": 18.582,
-    "psnr_u": 38.75,
-    "psnr_v": 38.7
+    "psnr": 31.67,
+    "bpp": 0.1099,
+    "msssim": 0.9556,
+    "msssim_db": 15.733,
+    "psnr_u": 34.84,
+    "psnr_v": 34.51
    },
    {
     "rc": "-qp 46",
-    "psnr": 30.57,
-    "bpp": 0.0129,
-    "msssim": 0.95241,
-    "msssim_db": 15.3305,
-    "psnr_u": 36.76,
-    "psnr_v": 36.69
+    "psnr": 28.89,
+    "bpp": 0.0697,
+    "msssim": 0.93134,
+    "msssim_db": 12.9895,
+    "psnr_u": 32.67,
+    "psnr_v": 32.36
    },
    {
     "rc": "-qp 50",
-    "psnr": 27.53,
-    "bpp": 0.0092,
-    "msssim": 0.92025,
-    "msssim_db": 12.22,
-    "psnr_u": 34.16,
-    "psnr_v": 34.38
+    "psnr": 26.02,
+    "bpp": 0.0398,
+    "msssim": 0.87591,
+    "msssim_db": 10.0287,
+    "psnr_u": 31.12,
+    "psnr_v": 30.99
    }
   ],
   "svtav1": [
    {
     "rc": "-crf 32",
-    "psnr": 48.03,
-    "bpp": 0.1503,
-    "msssim": 0.99522,
-    "msssim_db": 32.2013,
-    "psnr_u": 47.86,
-    "psnr_v": 47.8
+    "psnr": 42.05,
+    "bpp": 0.3919,
+    "msssim": 0.9924,
+    "msssim_db": 24.3547,
+    "psnr_u": 42.27,
+    "psnr_v": 41.92
    },
    {
     "rc": "-crf 42",
-    "psnr": 43.99,
-    "bpp": 0.0517,
-    "msssim": 0.98463,
-    "msssim_db": 28.3939,
-    "psnr_u": 47.23,
-    "psnr_v": 47.14
+    "psnr": 38.11,
+    "bpp": 0.1905,
+    "msssim": 0.97998,
+    "msssim_db": 20.7055,
+    "psnr_u": 39.35,
+    "psnr_v": 38.9
    },
    {
     "rc": "-crf 52",
-    "psnr": 40.73,
-    "bpp": 0.0217,
-    "msssim": 0.97471,
-    "msssim_db": 25.3364,
-    "psnr_u": 44.74,
-    "psnr_v": 44.76
+    "psnr": 34.44,
+    "bpp": 0.0935,
+    "msssim": 0.96432,
+    "msssim_db": 17.4972,
+    "psnr_u": 37.02,
+    "psnr_v": 36.34
    },
    {
     "rc": "-crf 58",
-    "psnr": 38.28,
-    "bpp": 0.0168,
-    "msssim": 0.97298,
-    "msssim_db": 23.2292,
-    "psnr_u": 43.49,
-    "psnr_v": 43.53
+    "psnr": 32.3,
+    "bpp": 0.0593,
+    "msssim": 0.95473,
+    "msssim_db": 15.397,
+    "psnr_u": 35.39,
+    "psnr_v": 34.79
    },
    {
     "rc": "-crf 63",
-    "psnr": 35.05,
-    "bpp": 0.011,
-    "msssim": 0.96655,
-    "msssim_db": 19.3009,
-    "psnr_u": 40.04,
-    "psnr_v": 39.95
+    "psnr": 29.01,
+    "bpp": 0.0294,
+    "msssim": 0.93042,
+    "msssim_db": 12.5749,
+    "psnr_u": 33.22,
+    "psnr_v": 32.74
    }
   ],
   "libaom": [
    {
     "rc": "-crf 32",
-    "psnr": 47.55,
-    "bpp": 0.1131,
-    "msssim": 0.9933,
-    "msssim_db": 34.4278,
-    "psnr_u": 48.7,
-    "psnr_v": 48.64
+    "psnr": 42.23,
+    "bpp": 0.3545,
+    "msssim": 0.99261,
+    "msssim_db": 25.3721,
+    "psnr_u": 43.24,
+    "psnr_v": 43.24
    },
    {
     "rc": "-crf 42",
-    "psnr": 43.8,
-    "bpp": 0.0308,
-    "msssim": 0.97674,
-    "msssim_db": 28.1307,
-    "psnr_u": 46.74,
-    "psnr_v": 46.71
+    "psnr": 38.09,
+    "bpp": 0.1804,
+    "msssim": 0.97403,
+    "msssim_db": 21.266,
+    "psnr_u": 39.57,
+    "psnr_v": 39.8
    },
    {
     "rc": "-crf 52",
-    "psnr": 40.56,
-    "bpp": 0.0195,
-    "msssim": 0.97415,
-    "msssim_db": 24.3094,
-    "psnr_u": 44.57,
-    "psnr_v": 44.87
+    "psnr": 34.34,
+    "bpp": 0.1009,
+    "msssim": 0.96465,
+    "msssim_db": 17.6337,
+    "psnr_u": 36.5,
+    "psnr_v": 36.65
    },
    {
     "rc": "-crf 58",
-    "psnr": 37.81,
-    "bpp": 0.0153,
-    "msssim": 0.97121,
-    "msssim_db": 22.0869,
-    "psnr_u": 42.9,
-    "psnr_v": 42.83
+    "psnr": 31.55,
+    "bpp": 0.0661,
+    "msssim": 0.95347,
+    "msssim_db": 15.0453,
+    "psnr_u": 34.62,
+    "psnr_v": 34.76
    },
    {
     "rc": "-crf 63",
-    "psnr": 33.4,
-    "bpp": 0.0097,
-    "msssim": 0.9595,
-    "msssim_db": 17.661,
-    "psnr_u": 39.11,
-    "psnr_v": 39.03
+    "psnr": 27.72,
+    "bpp": 0.0301,
+    "msssim": 0.90919,
+    "msssim_db": 11.2547,
+    "psnr_u": 32.3,
+    "psnr_v": 32.35
    }
   ]
- },
- "measured_on": "v0.10, local container, ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers; corpus fed to ffmpeg frame-interleaved (fixed layout); CI re-measures every run"
+ }
 }

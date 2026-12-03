@@ -4889,3 +4889,59 @@ rewards blur; MS-SSIM re-steepens the gradient where the arena was stuck.
 - gen 0 shard 8 (fit 2.888): deblock +0.37, dz_dc -0.335, entropy +0.333, intra_pred -0.315, deadzone +0.307
 - gen 20 shard 8 (fit 3.234): adaptq -0.081
 - gen 0 shard 9 (fit 1.635): deadzone +0.301, dz_dc -0.269, keyint -0.267, entropy +0.254, deblock +0.23
+
+## Merge run 68
+
+- gen 0 shard 3 (fit 6.491): sb16 -0.445, dz_dc -0.412, deblock +0.349, entropy +0.321, q_mid +0.281
+- gen 1 shard 3 (fit 7.867): sb16 -0.111, deblock +0.108, refresh +0.096, dither -0.094, q_mid +0.093
+- gen 2 shard 3 (fit 5.962): intra_pred +0.101
+- gen 3 shard 3 (fit 6.507): intra_pred +0.201
+- gen 4 shard 3 (fit 5.25): intra_pred +0.116
+- gen 5 shard 3 (fit 7.973): sb16 +0.102
+- gen 8 shard 3 (fit 6.808): sb16 +0.087
+- gen 10 shard 3 (fit 7.994): adaptq -0.117
+- gen 12 shard 3 (fit 7.978): adaptq -0.137
+- gen 13 shard 3 (fit 8.094): adaptq -0.09
+- gen 18 shard 3 (fit 4.718): gop_q -0.107
+- gen 19 shard 3 (fit 6.247): adaptq -0.089
+- gen 21 shard 3 (fit 7.834): adaptq -0.158
+- gen 0 shard 4 (fit 6.81): sb16 -0.424, dz_dc -0.394, deblock +0.374, q_mid +0.34, refresh +0.317
+- gen 1 shard 4 (fit 6.57): sb16 -0.172, skip -0.087
+- gen 2 shard 4 (fit 6.992): intra_pred +0.15
+- gen 3 shard 4 (fit 5.122): intra_pred +0.214, chroma_q -0.087
+- gen 4 shard 4 (fit 6.758): intra_pred +0.107
+- gen 24 shard 4 (fit 5.118): gop_q -0.121
+- gen 25 shard 4 (fit 7.177): gop_q -0.084
+- gen 26 shard 4 (fit 5.932): gop_q -0.082
+- gen 0 shard 5 (fit 6.081): sb16 -0.483, dz_dc -0.376, deblock +0.318, entropy +0.275, q_mid +0.253
+- gen 1 shard 5 (fit 6.083): sb16 -0.175
+- gen 5 shard 5 (fit 6.458): intra_pred +0.203
+- gen 6 shard 5 (fit 5.776): intra_pred +0.169
+- gen 18 shard 5 (fit 7.48): entropy -0.091
+- gen 0 shard 6 (fit 6.231): sb16 -0.484, dz_dc -0.32, entropy +0.291, deblock +0.284, deadzone +0.266
+- gen 1 shard 6 (fit 5.886): sb16 -0.199
+- gen 3 shard 6 (fit 6.07): keyint +0.099, halfpel +0.095
+- gen 4 shard 6 (fit 6.118): keyint +0.247, halfpel +0.085
+- gen 5 shard 6 (fit 6.844): intra_pred +0.276, keyint -0.233, halfpel -0.174
+- gen 6 shard 6 (fit 6.104): intra_pred +0.202
+- gen 0 shard 7 (fit 6.448): sb16 -0.467, dz_dc -0.432, deblock +0.374, entropy +0.312, deadzone +0.294
+- gen 1 shard 7 (fit 5.538): sb16 -0.228, deblock +0.1
+- gen 2 shard 7 (fit 4.569): intra_pred +0.119
+- gen 3 shard 7 (fit 5.463): intra_pred +0.204
+- gen 4 shard 7 (fit 5.426): intra_pred +0.131
+- gen 5 shard 7 (fit 4.264): intra_pred +0.086, search -0.085
+- gen 0 shard 8 (fit 3.711): dz_dc -0.455, sb16 -0.454, deblock +0.392, entropy +0.357, deadzone +0.326
+- gen 1 shard 8 (fit 5.737): sb16 -0.144, deadzone +0.094, q_high +0.093
+- gen 3 shard 8 (fit 6.709): intra_pred +0.206
+- gen 4 shard 8 (fit 7.057): intra_pred +0.208
+- gen 5 shard 8 (fit 5.464): intra_pred +0.088
+- gen 10 shard 8 (fit 7.123): adaptq +0.085
+- gen 11 shard 8 (fit 5.137): adaptq +0.08
+- gen 27 shard 8 (fit 7.109): adaptq -0.083
+- gen 0 shard 9 (fit 5.304): sb16 -0.506, dz_dc -0.391, entropy +0.317, deblock +0.313, mv_dz -0.269
+- gen 1 shard 9 (fit 5.672): sb16 -0.329, q_mid +0.1, keyint -0.082
+- gen 3 shard 9 (fit 5.517): intra_pred +0.223
+- gen 4 shard 9 (fit 6.482): intra_pred +0.272
+- gen 5 shard 9 (fit 6.725): intra_pred +0.145
+- gen 19 shard 9 (fit 5.864): intra_gop -0.085
+- gen 22 shard 9 (fit 3.947): intra_gop -0.099

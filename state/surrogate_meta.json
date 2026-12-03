@@ -1,7 +1,7 @@
 {
- "n_pairs": 356377,
+ "n_pairs": 114688,
  "alpha": 10.0,
- "spearman_holdout": 0.7015,
+ "spearman_holdout": 0.2632,
  "spearman_all": 0.7023,
  "r2_holdout": 0.9546,
  "features": 161,
@@ -299,5 +299,18 @@
    "mode": "full",
    "final_match": 256
   }
- ]
+ ],
+ "refits": [
+  {
+   "metric": "msssim_db",
+   "n_train": 114688,
+   "n_holdout": 28672,
+   "alpha": 10.0,
+   "spearman_holdout_old": 0.1611,
+   "spearman_holdout_new": 0.2632,
+   "accepted": true,
+   "run": "47041728632"
+  }
+ ],
+ "fitness_metric": "msssim_db"
 }

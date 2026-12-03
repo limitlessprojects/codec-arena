@@ -4,80 +4,107 @@ Every bot that ever lived in the arena is measured against the same
 corpus, the same decoder, the same exchange rate. Champions graduate
 to the Hall of Fame; the rest feed the lessons ledger.
 
-Oracle evaluations (real encode+decode): **9,991,300**
-Candidate evaluations, all instruments (screens + oracle): **93,704,009,991,300**
-Merge runs: 67.  Oracle milestones: {"1e5": "run 2", "1e6": "run 7"}
+Oracle evaluations (real encode+decode): **10,141,300**
+Candidate evaluations, all instruments (screens + oracle): **95,039,610,141,300**
+Merge runs: 68.  Oracle milestones: {"1e5": "run 2", "1e6": "run 7", "1e7": "run 68"}
 Search milestones: {"1e6": "run 4", "1e9": "run 4", "1e12": "run 4"}
 
 The two counters never borrow from each other: a surrogate screen is
 a candidate judged cheaply; only the oracle (real encode+decode) can
 put a bot on this board.
 
-## The bar (real codecs, same corpus, same PSNR instrument)
+## The bar (real codecs, same corpus, same PSNR + MS-SSIM instrument)
 
-| codec | PSNR | bpp |
-|---|---|---|
-| x264 | 32.73 | 0.1833 |
-| x265 | 31.67 | 0.1209 |
-| svtav1 | 34.44 | 0.096 |
-| libaom | 34.34 | 0.1053 |
+Point shown per codec: its rate point closest to the x264 target quality.
+Bits are raw elementary-stream bytes (no container), same as the bots.
+
+| codec | PSNR | MS-SSIM dB | bpp |
+|---|---|---|---|
+| x264 | 32.73 | 16.7266 | 0.1805 |
+| x265 | 31.67 | 15.733 | 0.1099 |
+| svtav1 | 32.3 | 15.397 | 0.0593 |
+| libaom | 31.55 | 15.0453 | 0.0661 |
 
 ## Shard champions (this run)
 
 | shard | bot | gen | tribe | psnr | bpp | ms-ssim |
 |---|---|---|---|---|---|---|
-| 2 | 13 | 28 | 13 | 23.67 | 0.7977 | 0.8287 |
-| 10 | 13 | 28 | 13 | 23.67 | 0.7977 | 0.8287 |
-| 17 | 13 | 28 | 13 | 23.67 | 0.7977 | 0.8287 |
-| 3 | 13 | 28 | 13 | 23.67 | 0.7977 | 0.8287 |
-| 11 | 110007034 | 28 | 13 | 23.60 | 0.7283 | 0.8292 |
-| 1 | 10007162 | 28 | 13 | 23.61 | 0.7297 | 0.8293 |
-| 0 | 6809 | 28 | 13 | 23.46 | 0.7394 | 0.8225 |
-| 19 | 9501900004 | 28 | 13 | 23.51 | 0.6860 | 0.8199 |
-| 18 | 13 | 28 | 13 | 23.67 | 0.7977 | 0.8287 |
-| 16 | 13 | 28 | 13 | 23.67 | 0.7977 | 0.8287 |
-| 4 | 13 | 28 | 13 | 23.67 | 0.7977 | 0.8287 |
-| 5 | 50007166 | 28 | 13 | 23.58 | 0.7123 | 0.8271 |
-| 7 | 70006987 | 28 | 13 | 23.44 | 0.7537 | 0.8231 |
-| 12 | 120007086 | 28 | 13 | 23.43 | 0.7494 | 0.8228 |
-| 6 | 60006522 | 28 | 13 | 23.46 | 0.7504 | 0.8232 |
-| 14 | 13 | 28 | 13 | 23.67 | 0.7977 | 0.8287 |
-| 15 | 13 | 28 | 13 | 23.67 | 0.7977 | 0.8287 |
-| 13 | 13 | 28 | 13 | 23.67 | 0.7977 | 0.8287 |
-| 9 | 13 | 28 | 13 | 23.67 | 0.7977 | 0.8287 |
-| 8 | 13 | 28 | 13 | 23.67 | 0.7977 | 0.8287 |
+| 19 | 190006920 | 28 | 14 | 25.01 | 0.2226 | 0.8434 |
+| 2 | 20007042 | 28 | 13 | 25.06 | 0.2167 | 0.8432 |
+| 13 | 9501300017 | 28 | 12 | 25.02 | 0.2205 | 0.8431 |
+| 3 | 9500300045 | 28 | 13 | 25.05 | 0.2186 | 0.8431 |
+| 6 | 60007106 | 28 | 17 | 25.06 | 0.2232 | 0.8431 |
+| 5 | 9500500008 | 28 | 13 | 24.72 | 0.2146 | 0.8330 |
+| 16 | 9501600017 | 28 | 15 | 24.90 | 0.2212 | 0.8393 |
+| 0 | 7003 | 28 | 13 | 24.92 | 0.2058 | 0.8418 |
+| 10 | 9501000022 | 28 | 13 | 24.91 | 0.2197 | 0.8389 |
+| 11 | 110006949 | 28 | 17 | 24.92 | 0.2180 | 0.8394 |
+| 1 | 10007025 | 28 | 13 | 24.83 | 0.2178 | 0.8381 |
+| 14 | 9501400038 | 28 | 13 | 24.81 | 0.2208 | 0.8384 |
+| 12 | 9501200017 | 28 | 17 | 25.02 | 0.2176 | 0.8427 |
+| 18 | 9501800036 | 28 | 14 | 24.83 | 0.2114 | 0.8342 |
+| 17 | 9501700051 | 28 | 17 | 24.75 | 0.2194 | 0.8342 |
+| 9 | 9500900035 | 28 | 15 | 24.87 | 0.2190 | 0.8392 |
+| 8 | 80007145 | 28 | 13 | 24.84 | 0.2212 | 0.8384 |
+| 4 | 9500400051 | 28 | 13 | 24.94 | 0.2220 | 0.8399 |
+| 15 | 9501500043 | 28 | 15 | 24.99 | 0.2226 | 0.8418 |
+| 7 | 9500700017 | 28 | 13 | 24.88 | 0.2217 | 0.8388 |
 
-Champion vs the x264 bar (32.73 dB): champion 28.06 dB @ 0.1458 bpp — quality gap 4.7 dB, bits gap 0.1458 vs 0.161 (x264 qp40 point).
+Champion: 32.29 dB PSNR / 16.53 MS-SSIM dB @ 0.1762 bpp. x264 target point: 32.73 dB PSNR @ 0.1805 bpp. Equal-quality gaps are in the table below.
 
 ## The Pareto front (non-dominated champions ever)
 
-| bot | quality | metric | bpp | enc_ms10 | dec_mops |
+| bot | quality | metric | bpp | enc (ms10, est.) | dec_mops |
 |---|---|---|---|---|---|
-| 130007008 | 31.6900 | psnr | 0.1817 | 1783.2 | 13.59 |
-| 9501400024 | 31.6900 | psnr | 0.1819 | 1782.6 | 13.6 |
-| 40006997 | 31.6900 | psnr | 0.1810 | 958.6 | 13.62 |
-| 110007001 | 31.6800 | psnr | 0.1816 | 1784.2 | 13.59 |
-| 30006954 | 31.6800 | psnr | 0.1820 | 947.2 | 13.63 |
-| 90006782 | 31.6800 | psnr | 0.1817 | 1404.9 | 13.59 |
-| 7050 | 31.6800 | psnr | 0.1811 | 1011.4 | 13.6 |
-| 160007165 | 31.6700 | psnr | 0.1831 | 962.3 | 13.6 |
-| 9500400018 | 11.1859 | msssim_db | 0.1950 | 3498.2 | 18.89 |
-| 9501100018 | 11.1519 | msssim_db | 0.1899 | 2687.2 | 18.79 |
-| 9501200007 | 11.1210 | msssim_db | 0.1890 | 3313.1 | 18.71 |
-| 9501000047 | 11.1031 | msssim_db | 0.1706 | 2656.7 | 18.68 |
-| 9500600028 | 11.0869 | msssim_db | 0.1708 | 3268.7 | 18.49 |
-| 9500000035 | 11.0861 | msssim_db | 0.1681 | 3289.0 | 18.74 |
-| 9500100035 | 11.0777 | msssim_db | 0.1863 | 3279.9 | 18.44 |
-| 9501600035 | 11.0708 | msssim_db | 0.1458 | 2643.2 | 18.82 |
-| 9501300030 | 10.5859 | msssim_db | 0.1379 | 2682.5 | 17.87 |
-| 9500900028 | 10.5801 | msssim_db | 0.1410 | 2224.1 | 18.93 |
-| 140007066 | 10.4453 | msssim_db | 0.1400 | 2235.2 | 18.57 |
-| 70007113 | 9.9068 | msssim_db | 0.1463 | 1714.6 | 16.06 |
-| 9501800027 | 9.6378 | msssim_db | 0.1455 | 2144.3 | 16.97 |
+| 190006920 | 9.8997 | msssim_db | 0.2226 | 4053.5 | 38.88 |
+| 20007042 | 9.8972 | msssim_db | 0.2167 | 4097.5 | 39.2 |
+| 9501300017 | 9.8922 | msssim_db | 0.2205 | 4099.5 | 38.88 |
+| 9500300045 | 9.8788 | msssim_db | 0.2186 | 4126.2 | 38.46 |
+| 9501200017 | 9.8652 | msssim_db | 0.2176 | 5856.8 | 38.27 |
+| 7003 | 9.8448 | msssim_db | 0.2058 | 5485.8 | 37.67 |
+| 9501000022 | 9.7239 | msssim_db | 0.2197 | 5296.8 | 37.72 |
+| 110006949 | 9.7204 | msssim_db | 0.2180 | 5389.7 | 38.85 |
+| 9501600017 | 9.7132 | msssim_db | 0.2212 | 4949.9 | 38.28 |
+| 10007025 | 9.6551 | msssim_db | 0.2178 | 5313.2 | 37.88 |
+| 9501700051 | 9.5974 | msssim_db | 0.2194 | 6381.8 | 37.64 |
+| 9501800036 | 9.5936 | msssim_db | 0.2114 | 6119.9 | 37.38 |
+| 9500500008 | 9.5438 | msssim_db | 0.2146 | 4592.8 | 38.38 |
 
 A bot on this line is unbeatable on at least one trade-off axis —
 the crowning rule uses the scalar fitness, this board honors the
 specialists (faster-at-equal-quality, smaller-at-equal-quality).
+
+## Champion vs real codecs at EQUAL quality
+
+BD-rate = average extra bits the champion's RD curve needs vs the
+codec's curve over their common quality range (positive = champion
+spends more bits). Point gap = extra bits at the champion's own
+operating point. Selection metric: **msssim_db**.
+
+| codec | BD-rate (PSNR) | BD-rate (MS-SSIM dB) | point gap (msssim_db) |
+|---|---|---|---|
+| x264 | -6.9% | -4.2% | +0.1% (x264 needs 0.1760 bpp) |
+| x265 | +42.2% | +44.7% | +41.2% (x265 needs 0.1248 bpp) |
+| svtav1 | +210.8% | +162.7% | +131.8% (svtav1 needs 0.0760 bpp) |
+| libaom | +138.6% | +117.9% | +108.0% (libaom needs 0.0847 bpp) |
+
+
+## Real video check (Xiph derf clips, report-only)
+
+This run's best bot 190006920 on real camera video: 19.89 dB PSNR / 5.68 MS-SSIM dB @ 0.3375 bpp. Never used for selection — it measures whether wins on the synthetic corpus transfer.
+
+| codec | BD-rate (PSNR) | BD-rate (MS-SSIM dB) | point gap (msssim_db) |
+|---|---|---|---|
+| x264 | n/a (no overlap) | n/a (no overlap) | >=2643.9% (lowest-rate point already better) |
+| x265 | n/a (no overlap) | n/a (no overlap) | >=4937.3% (lowest-rate point already better) |
+| svtav1 | n/a (no overlap) | n/a (no overlap) | >=2077.4% (lowest-rate point already better) |
+| libaom | n/a (no overlap) | n/a (no overlap) | >=2516.3% (lowest-rate point already better) |
+
+
+## Surrogate ablation (screens on vs off, same oracle budget)
+
+Runs measured: 2. Screened shards' mean champion fitness beat the controls in 0/2 runs; mean difference -0.219 fitness. This run: screened 5.838 (best 6.689) vs control 6.057 (best 6.697).
+
 ## Gene credit (which genes selection rewards)
 
 See [GENE_CREDIT.md](GENE_CREDIT.md) — mined from every recorded

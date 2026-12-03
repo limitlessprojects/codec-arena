@@ -1,0 +1,20 @@
+{
+ "runs": [
+  {
+   "screened_mean": 5.838,
+   "screened_best": 6.6894,
+   "control_mean": 6.0571,
+   "control_best": 6.6974,
+   "n_screened": 18,
+   "n_control": 2
+  },
+  {
+   "screened_mean": 5.838,
+   "screened_best": 6.6894,
+   "control_mean": 6.0571,
+   "control_best": 6.6974,
+   "n_screened": 18,
+   "n_control": 2
+  }
+ ]
+}

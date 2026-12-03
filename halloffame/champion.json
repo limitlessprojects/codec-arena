@@ -55,5 +55,7 @@
  "remeasured": {
   "from": "halloffame/champion_v09.json (and champion_legacy.json before it)",
   "why": "v0.10 codec fixes (idct transposition, signed residuals, svarint negatives, 16x16 DCT scale, mode-map tail) + deterministic encode-cost model"
- }
+ },
+ "fit_merge": 14.35,
+ "fit_shard": 14.34998
 }
