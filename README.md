@@ -102,10 +102,44 @@ in `LESSONS.md`, every milestone is logged in `state/lifetime_evals.json`.
 
 ## Honest box
 
-- Our seed bots score **~18 dB at ~2 bpp**. The x264 bar on this corpus is
-  **35.4 dB at 0.161 bpp**. That is the mountain. We publish the gap because
-  that is the whole point of an arena: a scoreboard nobody trusts is worth
-  nothing.
+- Numbers live in `LEADERBOARD.md`, generated from data every run — this
+  README carries no hardcoded scoreboard figures (the old "35.4 dB @ 0.161
+  bpp" bar here and the "vs 0.161" string in the merge script were stale for
+  weeks).
+- **v0.9 audit (2026-12-03).** Four defects had silently broken the oracle
+  since v0.8 (Oct 30):
+  1. the v6 pop-line parser forced `intra_pred, deblock, entropy, cfl, cdef,
+     qpel` to 0.0 on every 34-token line — the AV1-lineup genes were no-ops
+     in every oracle evaluation for five weeks;
+  2. the sb16 superblock RD rollback discarded blocks coded after the sb
+     flag, and 3. the 16x16 AC payload used 6-bit count/run fields (max 67)
+     — every bot whose sb16 gene was on failed to decode and was silently
+     dropped;
+  4. `zig build test` ran **zero** tests (no module was referenced from the
+     test root), so the closed-loop roundtrip tests that catch exactly these
+     bugs never executed. 29/29 now run and pass.
+  The stored champion (28.06 dB / 11.07 MS-SSIM dB @ 0.1458 bpp) does not
+  reproduce under the current corpus + codec; re-measured it scores
+  **25.00 dB / 9.87 MS-SSIM dB @ 0.2088 bpp** (archived original:
+  `halloffame/champion_legacy.json`).
+- Where we really are: x264's lowest-rate point on this corpus (qp51,
+  25.74 dB / 10.36 MS-SSIM dB @ 0.0877 bpp) is better than the champion on
+  both metrics with **~58% fewer bits**; SVT-AV1 / libaom reach higher
+  quality with ~85% fewer bits. That is the mountain.
+- The champion's RD curve is nearly flat (0.104 → 0.281 bpp buys only
+  23.8 → 24.9 dB; `halloffame/champion_rd.json`): this codec + genome
+  cannot turn bits into quality, while x264 climbs to 45 dB. Finding that
+  ceiling matters more than any amount of extra search.
+- Anchor fairness: real codecs are now billed for raw elementary-stream
+  bytes (no .mkv container), measured with the same PSNR **and** MS-SSIM
+  instrument as the bots, with rate points extended low enough that BD-rate
+  curves overlap the bots' range.
+- Encode time is wall-clock (machine-dependent) and enters fitness via
+  `nu_enc`; the same genome scores differently on a busy or slower runner.
+  v0.9 adds a deterministic `enc_work_mops` column (search, subpel, intra
+  trials, transforms) as a report; it does not yet count deblock/CDEF/entropy
+  work (which dominate for some genomes), so it is NOT in fitness yet. Open
+  item: complete the count, then swap it in for wall-clock.
 - Known codec realism: at integer quantization levels, float DCT coefficients
   round — so even "identity" quantization drifts across P-frames. Real codecs
   fight the same physics with in-loop filters and RD-optimized decisions. Our
@@ -127,6 +161,11 @@ in `LESSONS.md`, every milestone is logged in `state/lifetime_evals.json`.
   (g18), chroma-from-luma (g19), CDEF-lite (g20), SMOOTH/PAETH modes. Local
   measurement at the champion operating point: fit 19.17 → 24.10
   (docs/ROADMAP_V05.md).
+- **v0.9 (audit)** — oracle repaired (parser, sb16, 16x16 AC, tests
+  actually run), same-metric comparison vs real codecs (PSNR + MS-SSIM,
+  raw bitstreams, BD-rate that renders), surrogate refit on the live
+  fitness with a holdout gate, standing screens-on/off ablation (2 control
+  shards per run), report-only real-video check (Xiph derf clips).
 - **v1.0 (90d)** — 10^7 oracle evaluations, published RD curves + landscape
   maps (fitness vs genes, from a trillion-candidate search), first
   transferable finding filed upstream (SVT-AV1 / x264 issue or PR).

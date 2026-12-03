@@ -197,10 +197,10 @@ test "noise degrades monotonically" {
     var rng = std.Random.DefaultPrng.init(0xC0DEC);
     const rand = rng.random();
     // mild noise
-    for (&noisy, base) |*p, b| p.* = @intCast(@min(255, @as(i32, b) + rand.intRangeAtMost(i32, -4, 4)));
+    for (&noisy, base) |*p, b| p.* = @intCast(std.math.clamp(@as(i32, b) + rand.intRangeAtMost(i32, -4, 4), 0, 255));
     const mild = try planeMsssim(t.allocator, &base, &noisy, 64, 64);
     // heavy noise
-    for (&noisy, base) |*p, b| p.* = @intCast(@min(255, @as(i32, b) + rand.intRangeAtMost(i32, -40, 40)));
+    for (&noisy, base) |*p, b| p.* = @intCast(std.math.clamp(@as(i32, b) + rand.intRangeAtMost(i32, -40, 40), 0, 255));
     const heavy = try planeMsssim(t.allocator, &base, &noisy, 64, 64);
     try t.expect(mild > heavy);
     try t.expect(heavy > 0.05 and heavy < 0.999);

@@ -1,0 +1,61 @@
+{
+ "shard": 16,
+ "id": 9501600035,
+ "curve": [
+  {
+   "qscale": 0.6,
+   "psnr": 24.94,
+   "bpp": 0.2807,
+   "msssim_db": 9.8024
+  },
+  {
+   "qscale": 0.8,
+   "psnr": 24.9,
+   "bpp": 0.2381,
+   "msssim_db": 9.5764
+  },
+  {
+   "qscale": 1.0,
+   "psnr": 25.0,
+   "bpp": 0.2088,
+   "msssim_db": 9.8694
+  },
+  {
+   "qscale": 1.25,
+   "psnr": 24.79,
+   "bpp": 0.1849,
+   "msssim_db": 9.2971
+  },
+  {
+   "qscale": 1.5,
+   "psnr": 24.47,
+   "bpp": 0.1685,
+   "msssim_db": 9.1021
+  },
+  {
+   "qscale": 1.8,
+   "psnr": 24.46,
+   "bpp": 0.1533,
+   "msssim_db": 8.8647
+  },
+  {
+   "qscale": 2.2,
+   "psnr": 24.42,
+   "bpp": 0.1364,
+   "msssim_db": 8.6201
+  },
+  {
+   "qscale": 2.8,
+   "psnr": 24.09,
+   "bpp": 0.1193,
+   "msssim_db": 8.4032
+  },
+  {
+   "qscale": 3.5,
+   "psnr": 23.83,
+   "bpp": 0.1042,
+   "msssim_db": 8.2735
+  }
+ ],
+ "note": "v0.9 re-measurement of the standing champion"
+}

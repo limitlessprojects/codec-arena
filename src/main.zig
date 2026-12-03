@@ -39,18 +39,22 @@ pub fn main(init: std.process.Init) !void {
         var acc: f32 = 0;
         var acc_u: f32 = 0;
         var acc_v: f32 = 0;
+        var acc_ms: f32 = 0;
         for (0..frames) |i| {
             acc += yuv.psnrPlane(a.frameY(@intCast(i)), b.frameY(@intCast(i)));
             acc_u += yuv.psnrPlane(a.frameU(@intCast(i)), b.frameU(@intCast(i)));
             acc_v += yuv.psnrPlane(a.frameV(@intCast(i)), b.frameV(@intCast(i)));
+            // v0.9: same MS-SSIM instrument + per-frame mean as codec.evalClip,
+            // so real codecs and bots are compared on the fitness metric.
+            acc_ms += try msssim.planeMsssim(alloc, a.frameY(@intCast(i)), b.frameY(@intCast(i)), w, h);
         }
         const nframes: f32 = @floatFromInt(frames);
         const mean = acc / nframes;
         const mean_u = acc_u / nframes;
         const mean_v = acc_v / nframes;
-        var buf: [96]u8 = undefined;
-        // v0.5d: "Y U V" (anchor.py parses all three; first value unchanged)
-        const s = try std.fmt.bufPrint(&buf, "{d:.4} {d:.4} {d:.4}\n", .{ mean, mean_u, mean_v });
+        var buf: [128]u8 = undefined;
+        // v0.9: "Y U V MSSSIM_Y" (first three values unchanged since v0.5d)
+        const s = try std.fmt.bufPrint(&buf, "{d:.4} {d:.4} {d:.4} {d:.6}\n", .{ mean, mean_u, mean_v, acc_ms / nframes });
         try std.Io.File.stdout().writeStreamingAll(io, s);
         return;
     }
@@ -291,6 +295,7 @@ fn evalAll(
         var tot_bytes: u64 = 0;
         var tot_px: u64 = 0;
         var tot_enc_mops: f32 = 0;
+        var tot_enc_work: f32 = 0;
         var tot_dec_mops: f32 = 0;
         var tot_enc_ms: f32 = 0;
         var acc_psnr: f32 = 0;
@@ -320,6 +325,7 @@ fn evalAll(
                 acc_ms_db += @floatCast(-10.0 * @log10(1.0 - m));
             }
             tot_enc_mops += st.enc_mops;
+            tot_enc_work += st.enc_work_mops;
             tot_dec_mops += st.dec_mops;
             tot_enc_ms += st.enc_ms;
             const px = @as(u64, clip.frames) * (@as(u64, clip.w) * @as(u64, clip.h)) * 3 / 2;
@@ -338,7 +344,9 @@ fn evalAll(
         // v0.6a: two appended columns (msssim = mean M for humans, msssim_db
         // = mean of per-clip dB = the selection signal). Consumers must parse
         // with len >= 5; the first five columns are byte-identical to v0.5c.
-        const line_out = try std.fmt.bufPrint(&wbuf, "{d},{d:.2},{d:.4},{d:.1},{d:.2},{d:.2},{d:.2},{d:.5},{d:.4}\n", .{
+        // v0.9: 10th column = deterministic encoder work (Mpx-ops, summed
+        // over clips). Same genome + corpus -> same number on any machine.
+        const line_out = try std.fmt.bufPrint(&wbuf, "{d},{d:.2},{d:.4},{d:.1},{d:.2},{d:.2},{d:.2},{d:.5},{d:.4},{d:.3}\n", .{
             g.id,
             psnr,
             bpp,
@@ -348,9 +356,22 @@ fn evalAll(
             psnr_v,
             acc_msssim / nclips,
             acc_ms_db / nclips,
+            tot_enc_work,
         });
         try out_file.writeStreamingAll(io, line_out);
         n_ok += 1;
     }
     std.debug.print("eval: {d} ok, {d} bad, {d} clips\n", .{ n_ok, n_bad, clips.items.len });
+}
+
+// v0.9: pull every module's tests into `zig build test`. Before this block the
+// test root (main.zig) referenced no test-bearing file, so CI's "Unit tests"
+// step compiled and ran ZERO tests — including the codec closed-loop
+// roundtrips that would have caught the v0.8 superblock corruption.
+test {
+    _ = yuv;
+    _ = gen;
+    _ = codec;
+    _ = screen;
+    _ = msssim;
 }

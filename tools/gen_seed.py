@@ -121,7 +121,11 @@ def main():
     for ti in range(8, 12):
         for _ in range(exp_per):
             genes = [round(rng.random(), 4) for _ in range(18)]
-            genes = genes + V05_TAIL
+            # v0.9: explorers span the v0.5 tail too (entropy/cfl/cdef/qpel).
+            # Pinned at 0.0 they never explored the AV1 lineup — and from
+            # v0.8 to v0.9 the oracle silently ignored those genes anyway
+            # (pop-line parser bug), so nothing was ever learned about them.
+            genes = genes + [round(rng.random(), 4) for _ in range(4)]
             genes = genes + [round(rng.random(), 4)]  # sb16: explorers span [0,1]
             lines.append(f"{bid} 0 0 0 {ti} " + " ".join(f"{g:.4f}" for g in genes)
                          + " " + " ".join("0.5000" for _ in range(6)))
