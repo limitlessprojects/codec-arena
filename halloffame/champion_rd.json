@@ -4,58 +4,58 @@
  "curve": [
   {
    "qscale": 0.6,
-   "psnr": 24.94,
-   "bpp": 0.2807,
-   "msssim_db": 9.8024
+   "psnr": 33.18,
+   "bpp": 0.2306,
+   "msssim_db": 17.2017
   },
   {
    "qscale": 0.8,
-   "psnr": 24.9,
-   "bpp": 0.2381,
-   "msssim_db": 9.5764
+   "psnr": 32.54,
+   "bpp": 0.1987,
+   "msssim_db": 16.4221
   },
   {
    "qscale": 1.0,
-   "psnr": 25.0,
-   "bpp": 0.2088,
-   "msssim_db": 9.8694
+   "psnr": 32.29,
+   "bpp": 0.1762,
+   "msssim_db": 16.5302
   },
   {
    "qscale": 1.25,
-   "psnr": 24.79,
-   "bpp": 0.1849,
-   "msssim_db": 9.2971
+   "psnr": 31.6,
+   "bpp": 0.1575,
+   "msssim_db": 15.3192
   },
   {
    "qscale": 1.5,
-   "psnr": 24.47,
-   "bpp": 0.1685,
-   "msssim_db": 9.1021
+   "psnr": 31.12,
+   "bpp": 0.1439,
+   "msssim_db": 15.0574
   },
   {
    "qscale": 1.8,
-   "psnr": 24.46,
-   "bpp": 0.1533,
-   "msssim_db": 8.8647
+   "psnr": 30.81,
+   "bpp": 0.1325,
+   "msssim_db": 14.6306
   },
   {
    "qscale": 2.2,
-   "psnr": 24.42,
-   "bpp": 0.1364,
-   "msssim_db": 8.6201
+   "psnr": 30.46,
+   "bpp": 0.1197,
+   "msssim_db": 14.2107
   },
   {
    "qscale": 2.8,
-   "psnr": 24.09,
-   "bpp": 0.1193,
-   "msssim_db": 8.4032
+   "psnr": 29.63,
+   "bpp": 0.1062,
+   "msssim_db": 13.4849
   },
   {
    "qscale": 3.5,
-   "psnr": 23.83,
-   "bpp": 0.1042,
-   "msssim_db": 8.2735
+   "psnr": 28.85,
+   "bpp": 0.0949,
+   "msssim_db": 12.9607
   }
  ],
- "note": "v0.9 re-measurement of the standing champion"
+ "note": "v0.10 re-measurement"
 }

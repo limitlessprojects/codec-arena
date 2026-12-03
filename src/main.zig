@@ -296,6 +296,7 @@ fn evalAll(
         var tot_px: u64 = 0;
         var tot_enc_mops: f32 = 0;
         var tot_enc_work: f32 = 0;
+        var tot_w: [10]u64 = @splat(0);
         var tot_dec_mops: f32 = 0;
         var tot_enc_ms: f32 = 0;
         var acc_psnr: f32 = 0;
@@ -326,6 +327,11 @@ fn evalAll(
             }
             tot_enc_mops += st.enc_mops;
             tot_enc_work += st.enc_work_mops;
+            {
+                const wk = st.work;
+                const arr = [10]u64{ wk.search_px, wk.interp_px, wk.intra_px, wk.tx8, wk.tx16, wk.halfplane_px, wk.filter_px, wk.ac_bits, wk.bytes, wk.frame_px };
+                for (0..10) |wi| tot_w[wi] += arr[wi];
+            }
             tot_dec_mops += st.dec_mops;
             tot_enc_ms += st.enc_ms;
             const px = @as(u64, clip.frames) * (@as(u64, clip.w) * @as(u64, clip.h)) * 3 / 2;
@@ -346,7 +352,10 @@ fn evalAll(
         // with len >= 5; the first five columns are byte-identical to v0.5c.
         // v0.9: 10th column = deterministic encoder work (Mpx-ops, summed
         // over clips). Same genome + corpus -> same number on any machine.
-        const line_out = try std.fmt.bufPrint(&wbuf, "{d},{d:.2},{d:.4},{d:.1},{d:.2},{d:.2},{d:.2},{d:.5},{d:.4},{d:.3}\n", .{
+        // v0.10: columns 11..20 = categorized encoder work counts (codec.Work
+        // order: search_px interp_px intra_px tx8 tx16 halfplane_px
+        // filter_px ac_bits bytes frame_px), summed over clips.
+        const line_out = try std.fmt.bufPrint(&wbuf, "{d},{d:.2},{d:.4},{d:.1},{d:.2},{d:.2},{d:.2},{d:.5},{d:.4},{d:.3},{d},{d},{d},{d},{d},{d},{d},{d},{d},{d}\n", .{
             g.id,
             psnr,
             bpp,
@@ -357,6 +366,7 @@ fn evalAll(
             acc_msssim / nclips,
             acc_ms_db / nclips,
             tot_enc_work,
+            tot_w[0], tot_w[1], tot_w[2], tot_w[3], tot_w[4], tot_w[5], tot_w[6], tot_w[7], tot_w[8], tot_w[9],
         });
         try out_file.writeStreamingAll(io, line_out);
         n_ok += 1;

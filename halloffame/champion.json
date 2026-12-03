@@ -2,7 +2,7 @@
  "shard": 16,
  "metric": "msssim_db",
  "corpus_tag": "v07",
- "protocol": "v0.9",
+ "protocol": "v0.10",
  "id": 9501600035,
  "gen": 28,
  "pa": 160006594,
@@ -39,20 +39,21 @@
   0.0,
   0.4455844955068359
  ],
- "fit": 7.42836,
+ "fit": 14.34998,
  "metrics": {
-  "psnr": 25.0,
-  "bpp": 0.2088,
-  "enc_ms10": 2643.2,
-  "dec_mops": 38.28,
-  "psnr_u": 33.6,
-  "psnr_v": 33.6,
-  "msssim": 0.84226,
-  "msssim_db": 9.8694
+  "psnr": 32.29,
+  "bpp": 0.1762,
+  "enc_ms10": 8384.2,
+  "dec_mops": 36.74,
+  "psnr_u": 36.22,
+  "psnr_v": 36.22,
+  "msssim": 0.9607,
+  "msssim_db": 16.5302,
+  "enc_work_mops": 361.03,
+  "enc_est_ms10": 2389.8
  },
  "remeasured": {
-  "from": "halloffame/champion_legacy.json",
-  "why": "v0.9 oracle fixes + current corpus; the stored legacy metrics (28.06 dB / 11.07 MS-SSIM dB @ 0.1458 bpp) do not reproduce. Deterministic metrics re-measured; enc_ms10 kept from the CI measurement (wall-clock).",
-  "legacy_fit": 9.1032
+  "from": "halloffame/champion_v09.json (and champion_legacy.json before it)",
+  "why": "v0.10 codec fixes (idct transposition, signed residuals, svarint negatives, 16x16 DCT scale, mode-map tail) + deterministic encode-cost model"
  }
 }

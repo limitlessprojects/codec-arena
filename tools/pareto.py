@@ -40,7 +40,9 @@ def _axes(c):
     m = c["metrics"]
     q, _ = _qaxis(c)
     ax = [(q, 1), ("bpp", -1)]
-    if "enc_ms10" in m:
+    if "enc_est_ms10" in m:
+        ax.append(("enc_est_ms10", -1))  # v0.10 deterministic encode cost
+    elif "enc_ms10" in m:
         ax.append(("enc_ms10", -1))
     if "dec_mops" in m:
         ax.append(("dec_mops", -1))
@@ -111,12 +113,12 @@ def update_archive(repo, new_champs):
 
 def leaderboard_section(front):
     lines = ["## The Pareto front (non-dominated champions ever)", "",
-             "| bot | quality | metric | bpp | enc_ms10 | dec_mops |", "|---|---|---|---|---|---|"]
+             "| bot | quality | metric | bpp | enc (ms10, est.) | dec_mops |", "|---|---|---|---|---|---|"]
     for c in sorted(front, key=lambda c: -_qaxis(c)[1]):
         m = c["metrics"]
         qname, qval = _qaxis(c)
         lines.append(f"| {c['id']} | {qval:.4f} | {qname} | {m.get('bpp', 0):.4f} | "
-                     f"{m.get('enc_ms10', '—')} | {m.get('dec_mops', '—')} |")
+                     f"{m.get('enc_est_ms10', m.get('enc_ms10', '—'))} | {m.get('dec_mops', '—')} |")
     lines.append("")
     lines.append("A bot on this line is unbeatable on at least one trade-off axis —")
     lines.append("the crowning rule uses the scalar fitness, this board honors the")

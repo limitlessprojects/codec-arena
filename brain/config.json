@@ -7,19 +7,66 @@
  "dec_free": 8.0,
  "enc_free_s": 1.0,
  "corpus_tag": "v07",
- "protocol": "v0.9",
- "eval_subset": { "k": 6 },
- "holdout": ["haze", "pulse"],
+ "protocol": "v0.10",
+ "eval_subset": {
+  "k": 6
+ },
+ "holdout": [
+  "haze",
+  "pulse"
+ ],
  "sigma0": 0.22,
  "sigma_decay": 0.93,
  "jump_p": 0.02,
- "rd_qscale": [0.6, 0.8, 1.0, 1.25, 1.5, 1.8, 2.2, 2.8, 3.5],
+ "rd_qscale": [
+  0.6,
+  0.8,
+  1.0,
+  1.25,
+  1.5,
+  1.8,
+  2.2,
+  2.8,
+  3.5
+ ],
  "_notes": {
   "q_metric": "v0.6a: fitness quality term = mean per-clip MS-SSIM dB (Zig oracle); lambda=msssim_lambda when perceptual, lambda when falling back to PSNR rows.",
   "msssim_lambda": "Measured break-even vs the champion frontier (tools/calibrate_lambda.py).",
   "corpus_tag": "v0.7 protocol identity stamped into champion.json.",
-  "protocol": "v0.9 oracle identity. Bump when the SAME genome would measure differently (v0.9 fixed the v6 pop-line parser that forced 6 structural genes to 0, and the sb16 / 16x16-AC desyncs). A champion stamped with another protocol is archived and re-baselined, never compared.",
+  "protocol": "Oracle identity; bump whenever the SAME genome would measure differently. v0.9: v6 pop-line parser + sb16/16x16-AC desyncs. v0.10: idct transposed every block, residuals clipped to +-127, byte-path svarint decoded negatives off by one, 16x16 DCT gain 2, mode-map tail dropped; encode cost is now the deterministic work_model estimate, not wall-clock. Champions of another protocol are archived and re-baselined, never compared.",
   "eval_subset": "v0.7 rotation: each search generation evaluates k of the POOL clips (deterministic pick_subset per shard+gen).",
-  "holdout": "v0.7: NEVER evaluated during search; measured only by the end-of-run crowning eval (final pop, probe, RD sweep) on the full corpus."
+  "holdout": "v0.7: NEVER evaluated during search; measured only by the end-of-run crowning eval (final pop, probe, RD sweep) on the full corpus.",
+  "work_model": "tools/calibrate_work.py: NNLS fit of encode wall-clock on exact per-category event counts (arena eval columns 11-20), rescaled to a GitHub ubuntu-latest runner. fitness charges nu_enc on this estimate (enc_est_ms10), identical on every machine."
+ },
+ "work_model": {
+  "fields": [
+   "search_px",
+   "interp_px",
+   "intra_px",
+   "tx8",
+   "tx16",
+   "halfplane_px",
+   "filter_px",
+   "ac_bits",
+   "bytes",
+   "frame_px"
+  ],
+  "weights_ms10": [
+   1.404936718767468e-06,
+   6.963261149885433e-06,
+   0.0,
+   0.001915291475517764,
+   0.01840819872752194,
+   0.0,
+   1.9281631156725883e-05,
+   2.8608767797489624e-05,
+   0.0,
+   8.792950027027837e-06
+  ],
+  "fit_r2": 0.9807,
+  "median_rel_err": 0.0519,
+  "n": 60,
+  "ref_factor": 0.445,
+  "note": "enc_ms10 ~= sum(weights * counts) on the reference machine (GitHub ubuntu-latest); counts from arena eval columns 11-20"
  }
 }

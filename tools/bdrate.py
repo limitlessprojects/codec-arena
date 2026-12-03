@@ -109,12 +109,13 @@ def bd_rate(ref, test, key="psnr"):
     hi = min(r[-1][0], t[-1][0])
     if hi <= lo:
         return None
-    rx = [p for p, _ in r if lo <= p <= hi]
-    ry = [v for p, v in r if lo <= p <= hi]
-    tx = [p for p, _ in t if lo <= p <= hi]
-    ty = [v for p, v in t if lo <= p <= hi]
-    if len(rx) < 2 or len(tx) < 2:
-        return None
+    # v0.10: interpolate each curve through ALL its points and integrate over
+    # the common range. The old code kept only points INSIDE the overlap and
+    # gave up below 2 — with sparse anchor sweeps that dropped most pairs.
+    rx = [p for p, _ in r]
+    ry = [v for _, v in r]
+    tx = [p for p, _ in t]
+    ty = [v for _, v in t]
     int_r = _integrate(rx, ry, lo, hi)
     int_t = _integrate(tx, ty, lo, hi)
     avg_r = int_r / (hi - lo)
